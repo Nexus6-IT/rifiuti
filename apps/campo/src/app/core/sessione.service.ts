@@ -2,8 +2,10 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ArchivioGiro } from './archivio-giro';
 import { consumaNonceAccesso } from './nonce-accesso';
+import { RevocheSospese } from './revoche-sospese';
 import {
   Observable,
+  TimeoutError,
   catchError,
   finalize,
   from,
@@ -13,6 +15,7 @@ import {
   switchMap,
   tap,
   throwError,
+  timeout,
 } from 'rxjs';
 
 /** Cosa e' successo alla sessione: `stessoUtente` = nuovo accesso dello stesso utente. */
@@ -27,6 +30,8 @@ export interface EventoChiusura {
 
 export const CHIAVE_SESSIONE = 'wasteflow.campo.sessione';
 const API = '/api/v1';
+/** Oltre questo tempo «Esci» chiude comunque il telefono; la revoca si ripete dopo. */
+const ATTESA_USCITA_MS = 8_000;
 
 interface Token {
   accessToken: string;
@@ -43,6 +48,7 @@ interface Token {
 export class SessioneService {
   private readonly http = inject(HttpClient);
   private readonly archivio = inject(ArchivioGiro);
+  private readonly revoche = inject(RevocheSospese);
   private readonly token = signal<Token | null>(this.leggi());
   private readonly allaChiusuraCb: Array<(ev: EventoChiusura) => void> = [];
   private readonly primaDelLogoutCb: Array<() => Promise<void>> = [];
@@ -124,6 +130,8 @@ export class SessioneService {
         .pipe(
           map((r) => r.accessToken),
           tap((accessToken) => {
+            // Arrivato dopo un «Esci» (o un altro accesso): non riapre la sessione.
+            if (this.token()?.refreshToken !== corrente.refreshToken) return;
             // L'azienda dell'utente e' cambiata in ufficio: il giro scaricato prima e' dell'altra.
             if (claimDaToken(accessToken, 'tenantId') !== this.aziendaId()) {
               const altraSessione = this.altraSessioneSalvata();
@@ -170,7 +178,11 @@ export class SessioneService {
             switchMap(() => logout$()),
           );
     return chiusura$.pipe(
-      catchError(() => of(null)),
+      timeout(ATTESA_USCITA_MS),
+      catchError((e: unknown) => {
+        if (corrente && daRiprovare(e)) this.revoche.aggiungi(corrente.refreshToken);
+        return of(null);
+      }),
       tap(() => this.pulisci(io)),
       map(() => undefined),
     );
@@ -224,6 +236,15 @@ export class SessioneService {
       return null;
     }
   }
+}
+
+/** Il server non ha risposto (o non poteva): la revoca non e' avvenuta e va ripetuta. */
+function daRiprovare(e: unknown): boolean {
+  if (e instanceof TimeoutError) return true;
+  return (
+    e instanceof HttpErrorResponse &&
+    (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500)
+  );
 }
 
 /** Un dato dell'access token, letto senza verifica: la verifica la fa il server. */

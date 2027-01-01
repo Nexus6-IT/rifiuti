@@ -4,6 +4,7 @@ import { CodaEventi } from './core/coda-eventi';
 import { CodaRicevute } from './core/coda-ricevute';
 import { GiroService, dataLocaleIso } from './core/giro.service';
 import { PushService } from './core/push.service';
+import { RevocheSospese } from './core/revoche-sospese';
 
 @Component({
   imports: [RouterOutlet],
@@ -19,6 +20,8 @@ export class App {
   private readonly ricevute = inject(CodaRicevute);
 
   constructor() {
+    // Uscite fatte senza rete: la sessione si revoca sul server appena si puo'.
+    inject(RevocheSospese).avvia();
     // Fine giornata / telefono condiviso: la copia di ieri o di un altro utente non resta.
     void this.giro.pulisciObsoleto(dataLocaleIso());
     // Esiti rimasti in coda dall'ultima volta: si riprende l'invio.
