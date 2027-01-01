@@ -310,7 +310,7 @@ describe('Campo - catena HTTP', () => {
         const r = await invia().expect(426)
         expect(r.body.error).toBe('APP_DA_AGGIORNARE')
         expect(r.body.message).toContain('riaprila')
-      expect(r.body.message).toContain('ripeti')
+        expect(r.body.message).toContain('ripeti')
       }
     )
 
