@@ -29,15 +29,22 @@ export type EsitoCodice =
   | 'FIRMATO'
   | 'TRASMESSO_RENTRI'
   | 'ERRORE'
+  | 'NON_ELABORATO'
 
 export interface RigaCodice {
   readonly firId: string
   readonly firNumber: string | null
   readonly esito: EsitoCodice
-  readonly codice: string | null
+  readonly valorePrecedente: string | null
+  /** Solo per cio' che si scrive (`DA_COMPILARE`) o si e' scritto (`COMPILATO`). */
+  readonly valoreNuovo: string | null
 }
 
+/** `IN_CORSO` e' l'elenco salvato prima della prima scrittura. */
+export type StatoRapporto = 'VERIFICA' | 'IN_CORSO' | 'COMPLETATO' | 'INTERROTTO'
+
 export interface RapportoCodici {
+  readonly stato: StatoRapporto
   readonly applicato: boolean
   readonly tenantId: string
   readonly archivio: string
@@ -113,6 +120,10 @@ export interface RichiestaCompletamento {
   readonly tenantId: string
   readonly pacchetto: PacchettoAperto
   readonly applica: boolean
+  /** In applica, con l'elenco di cio' che sta per cambiare: se lancia, non si scrive nulla. */
+  readonly primaDiScrivere?: (piano: RapportoCodici) => void
+  /** Letta prima di ogni FIR: `true` ferma il giro. */
+  readonly interrotto?: () => boolean
 }
 
 export async function completaCodiciFir(
@@ -132,37 +143,51 @@ export async function completaCodiciFir(
       return await leggiFir(tx, r.tenantId)
     })
 
-    const righe: RigaCodice[] = []
-    for (const f of vuoti) {
+    const righe: RigaCodice[] = vuoti.map(f => {
       const trovato = record.get(f.legacy_key)
-      let esito = decidi(f, trovato)
-      if (esito === 'DA_COMPILARE' && r.applica) {
+      const esito = decidi(f, trovato)
+      return {
+        firId: f.id,
+        firNumber: f.fir_number,
+        esito,
+        valorePrecedente: f.codice,
+        valoreNuovo: esito === 'DA_COMPILARE' ? trovato!.codiceOperazione! : null,
+      }
+    })
+    const rapporto = (stato: StatoRapporto): RapportoCodici => {
+      const conteggi: Partial<Record<EsitoCodice, number>> = {}
+      for (const x of righe) conteggi[x.esito] = (conteggi[x.esito] ?? 0) + 1
+      return {
+        stato,
+        applicato: r.applica,
+        tenantId: r.tenantId,
+        archivio: r.pacchetto.manifest.archivio,
+        senzaCodice: vuoti.length,
+        conteggi,
+        righe: [...righe],
+      }
+    }
+    if (!r.applica) return rapporto('VERIFICA')
+
+    r.primaDiScrivere?.(rapporto('IN_CORSO'))
+    let fermo = false
+    for (const [i, riga] of righe.entries()) {
+      if (riga.esito !== 'DA_COMPILARE') continue
+      fermo ||= r.interrotto?.() ?? false
+      let esito: EsitoCodice = 'NON_ELABORATO'
+      if (!fermo) {
         try {
-          esito = await prisma.$transaction((tx: Tx) => compila(tx, r, f.id, trovato!))
+          esito = await prisma.$transaction((tx: Tx) =>
+            compila(tx, r, riga.firId, record.get(vuoti[i].legacy_key)!)
+          )
         } catch {
           // La transazione della riga e' annullata: si segnala e si prosegue.
           esito = 'ERRORE'
         }
       }
-      const scritto = esito === 'DA_COMPILARE' || esito === 'COMPILATO'
-      righe.push({
-        firId: f.id,
-        firNumber: f.fir_number,
-        esito,
-        codice: scritto ? trovato!.codiceOperazione! : null,
-      })
+      righe[i] = { ...riga, esito, valoreNuovo: esito === 'COMPILATO' ? riga.valoreNuovo : null }
     }
-
-    const conteggi: Partial<Record<EsitoCodice, number>> = {}
-    for (const x of righe) conteggi[x.esito] = (conteggi[x.esito] ?? 0) + 1
-    return {
-      applicato: r.applica,
-      tenantId: r.tenantId,
-      archivio: r.pacchetto.manifest.archivio,
-      senzaCodice: vuoti.length,
-      conteggi,
-      righe,
-    }
+    return rapporto(fermo ? 'INTERROTTO' : 'COMPLETATO')
   })
 }
 

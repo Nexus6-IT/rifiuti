@@ -160,6 +160,31 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     Object.fromEntries(
       [...(await firDi(tenantId))].map(([n, f]) => [n, f.wasteOperationCode]).sort()
     )
+  let rapporti = 0
+  const nuovoRapporto = () => join(radice, `applica-${++rapporti}.json`)
+  const leggiRapporto = async (file: string) => JSON.parse(await readFile(file, 'utf8'))
+  const conRapporto = (args: string[], file = nuovoRapporto()) => [
+    ...args,
+    '--applica',
+    '--rapporto',
+    file,
+  ]
+
+  /** `prima(n)` gira prima della n-esima transazione: 0 e' la lettura, poi una per FIR scritto. */
+  const conAggancio = (prima: (n: number) => Promise<void> | void): PrismaService => {
+    let n = 0
+    return new Proxy(app, {
+      get(t, p) {
+        if (p === '$transaction')
+          return async (fn: Parameters<PrismaService['$transaction']>[0]) => {
+            await prima(n++)
+            return await t.$transaction(fn as never)
+          }
+        const v = Reflect.get(t, p)
+        return typeof v === 'function' ? v.bind(t) : v
+      },
+    })
+  }
   const audit = (tenantId: string) =>
     owner.activityLog.findMany({
       where: { tenantId, action: 'FIR_CODICE_OPERAZIONE_COMPLETATO' },
@@ -194,7 +219,7 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     })
 
     const applica = uscita()
-    expect(await eseguiCli([...a.args, '--applica'], applica.u, app)).toBe(0)
+    expect(await eseguiCli(conRapporto(a.args), applica.u, app)).toBe(0)
     expect(applica.out).toContain('COMPILATO: 4')
     expect(await codici(a.tenantId)).toEqual({
       'A0001/26': 'D1',
@@ -219,7 +244,7 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     })
 
     const ancora = uscita()
-    expect(await eseguiCli([...a.args, '--applica'], ancora.u, app)).toBe(0)
+    expect(await eseguiCli(conRapporto(a.args), ancora.u, app)).toBe(0)
     expect(ancora.out).toContain('FIR importati senza codice: 1')
     expect(await audit(a.tenantId)).toHaveLength(4)
     expect((await firDi(a.tenantId)).get('A0001/26')!.versione).toBe(dopo.get('A0001/26')!.versione)
@@ -252,7 +277,7 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     })
 
     const u = uscita()
-    expect(await eseguiCli([...a.args, '--applica'], u.u, app)).toBe(0)
+    expect(await eseguiCli(conRapporto(a.args), u.u, app)).toBe(0)
     for (const riga of [
       'A0001/26 FIRMATO',
       'A0002/26 TRASMESSO_RENTRI',
@@ -274,11 +299,54 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
   it('un pacchetto di un altra azienda e rifiutato e nulla cambia; argomenti errati: 64', async () => {
     const a = await importati()
     const b = await importati()
-    const incrociati = ['--tenant', b.tenantId, '--pacchetto', a.args[3], '--applica']
+    const incrociati = conRapporto(['--tenant', b.tenantId, '--pacchetto', a.args[3]])
     expect(await eseguiCli(incrociati, uscita().u, app)).toBe(2)
     expect((await codici(b.tenantId))['A0001/26']).toBeNull()
     expect((await codici(a.tenantId))['A0001/26']).toBeNull()
     expect(await eseguiCli([...a.args, '--esegui'], uscita().u, app)).toBe(64)
     expect(await eseguiCli(['--applica'], uscita().u, app)).toBe(64)
+  })
+
+  it('--applica senza rapporto o con un percorso non scrivibile: 64 e nessuna modifica', async () => {
+    const a = await importati()
+    expect(await eseguiCli([...a.args, '--applica'], uscita().u, app)).toBe(64)
+    const u = uscita()
+    const altrove = join(radice, 'non-esiste', 'r.json')
+    expect(await eseguiCli(conRapporto(a.args, altrove), u.u, app)).toBe(64)
+    expect(u.err.join('\n')).toContain(altrove)
+    expect(Object.values(await codici(a.tenantId)).every(c => c === null)).toBe(true)
+    expect(await audit(a.tenantId)).toHaveLength(0)
+  })
+
+  it('l elenco di cio che cambia e su disco prima della prima scrittura; interrotto, il rapporto dice il vero', async () => {
+    const a = await importati()
+    const file = nuovoRapporto()
+    let piano: any
+    let fatte = 0
+    const prisma = conAggancio(async n => {
+      if (n === 1) piano = await leggiRapporto(file)
+      if (n >= 1) fatte++
+    })
+    const codice = await eseguiCli(conRapporto(a.args, file), uscita().u, prisma, {
+      interrotto: () => fatte >= 2,
+    })
+    expect(codice).toBe(1)
+
+    expect(piano).toMatchObject({ stato: 'IN_CORSO', conteggi: { DA_COMPILARE: 5 } })
+    expect(piano.righe.find((r: any) => r.firNumber === 'A0001/26')).toMatchObject({
+      valorePrecedente: null,
+      valoreNuovo: 'D1',
+    })
+    const finale = await leggiRapporto(file)
+    expect(finale).toMatchObject({
+      stato: 'INTERROTTO',
+      conteggi: { COMPILATO: 2, NON_ELABORATO: 3 },
+    })
+    const scritti = finale.righe.filter((r: any) => r.esito === 'COMPILATO')
+    expect((await audit(a.tenantId)).map(r => r.firId).sort()).toEqual(
+      scritti.map((r: any) => r.firId).sort()
+    )
+    // il piano resta, anche dopo il rapporto finale
+    expect(await leggiRapporto(`${file}.piano`)).toMatchObject({ stato: 'IN_CORSO' })
   })
 })

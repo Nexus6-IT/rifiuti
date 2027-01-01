@@ -37,6 +37,7 @@ Rieseguirla non cambia cio' che ha gia' fatto.
 | `TRASMESSO_RENTRI` | ha un legame con RENTRI | no |
 | `ANNULLATO` | annullato in locale o all'ente | no |
 | `GIA_COMPILATO` | compilato da altri durante il giro | no |
+| `NON_ELABORATO` | giro interrotto prima di questo FIR: rilanciare | no |
 | `ERRORE` | la transazione di quel FIR e' annullata: rilanciare e controllare | no |
 
 I FIR non compilati vanno classificati o lasciati tali con una decisione dell'azienda.
@@ -57,10 +58,22 @@ rifiuta un ruolo che la aggira. Un'azienda alla volta; un pacchetto (anno) alla 
      --tenant <uuid> --pacchetto /pacchetto/WW<ditta><anno> --rapporto /rapporti/codici-verifica.json
    ```
 4. Controllare il rapporto (numero dei FIR, id, esito, codice).
-5. Applica: stesso comando con `--applica` e un nome di rapporto nuovo.
+5. Applica: stesso comando con `--applica` e un nome di rapporto NUOVO (`--rapporto` e' obbligatorio).
+   Prima di scrivere, la CLI salva l'elenco di cio' che cambia (FIR, `valorePrecedente`, `valoreNuovo`) nel
+   rapporto e in `<rapporto>.piano`; se non ci riesce esce con 64 senza modificare nulla. A fine giro, o su
+   SIGINT/SIGTERM/SIGHUP, il rapporto dice cosa e' stato applicato (`stato`: `COMPLETATO` o `INTERROTTO`).
+   Se resta `IN_CORSO` (processo ucciso) o la scrittura finale fallisce, fa fede l'audit:
+   ```sql
+   BEGIN;
+   SELECT set_config('app.tenant_id', '<uuid azienda>', true);
+   SELECT fir_id, created_at, metadata FROM activity_logs
+    WHERE tenant_id = '<uuid azienda>' AND action = 'FIR_CODICE_OPERAZIONE_COMPLETATO';
+   ROLLBACK;
+   ```
 6. Rilanciare la verifica: restano solo i FIR che non si possono compilare.
 
-Codici di uscita: 0 ok; 1 almeno un `ERRORE`; 2 pacchetto rifiutato; 64 uso o ruolo errato.
+Codici di uscita: 0 ok; 1 almeno un `ERRORE`, giro interrotto o rapporto finale non scritto; 2 pacchetto
+rifiutato; 64 uso o ruolo errato, o rapporto non scrivibile (nulla di modificato).
 
 ## Come si annulla
 
