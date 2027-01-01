@@ -1,4 +1,13 @@
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, openSync, writeSync } from 'fs'
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  openSync,
+  writeSync,
+} from 'fs'
 
 /**
  * Scrive un rapporto delle CLI riservato: il file e' sempre a modo 600 e il contenuto non
@@ -36,6 +45,8 @@ export function scriviRapportoRiservato(percorso: string, contenuto: string): vo
     while (scritti < dati.length) {
       scritti += writeSync(fd, dati, scritti, dati.length - scritti)
     }
+    // Su disco subito: l'elenco di cio' che sta per cambiare regge anche a uno spegnimento dell'host.
+    fsyncSync(fd)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     throw Object.assign(new Error(`rapporto ${percorso}: ${err.message}`), {
