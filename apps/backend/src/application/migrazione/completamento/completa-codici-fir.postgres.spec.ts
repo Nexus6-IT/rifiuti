@@ -641,4 +641,18 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
 
     expect((await codici(a.tenantId))['A0001/26']).toBe('D1')
   })
+
+  it('--applica non sovrascrive il rapporto o il .piano di un giro precedente: 64', async () => {
+    const a = await importati()
+    const file = nuovoRapporto()
+    expect(await eseguiCli(conRapporto(a.args, file), uscita().u, app)).toBe(0)
+    const prima = [await readFile(file, 'utf8'), await readFile(`${file}.piano`, 'utf8')]
+    const u = uscita()
+    expect(await eseguiCli(conRapporto(a.args, file), u.u, app)).toBe(64)
+    expect(u.err.join('\n')).toContain('esiste gia')
+    expect([await readFile(file, 'utf8'), await readFile(`${file}.piano`, 'utf8')]).toEqual(prima)
+    // basta il solo .piano (processo ucciso prima del rapporto)
+    await rm(file)
+    expect(await eseguiCli(conRapporto(a.args, file), uscita().u, app)).toBe(64)
+  })
 })

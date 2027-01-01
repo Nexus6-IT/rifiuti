@@ -58,7 +58,8 @@ rifiuta un ruolo che la aggira. Un'azienda alla volta; un pacchetto (anno) alla 
      --tenant <uuid> --pacchetto /pacchetto/WW<ditta><anno> --rapporto /rapporti/codici-verifica.json
    ```
 4. Controllare il rapporto (numero dei FIR, id, esito, codice).
-5. Applica: stesso comando con `--applica` e un nome di rapporto NUOVO (`--rapporto` e' obbligatorio).
+5. Applica: stesso comando con `--applica` e un nome di rapporto NUOVO (`--rapporto` e' obbligatorio;
+   se il file o `<rapporto>.piano` esistono gia' la CLI esce con 64, anche rilanciando un giro interrotto).
    Prima di scrivere, la CLI salva l'elenco di cio' che cambia (FIR, `valorePrecedente`, `valoreNuovo`) nel
    rapporto e in `<rapporto>.piano`; se non ci riesce esce con 64 senza modificare nulla. A fine giro, o su
    SIGINT/SIGTERM/SIGHUP, il rapporto dice cosa e' stato applicato (`stato`: `COMPLETATO` o `INTERROTTO`).

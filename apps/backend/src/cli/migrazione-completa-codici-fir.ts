@@ -22,6 +22,7 @@ import {
   PrismaService,
   creaPrismaServiceApplicativo,
 } from '../infrastructure/persistence/prisma.service'
+import { existsSync } from 'fs'
 import { scriviRapportoRiservato } from './scrivi-rapporto'
 
 export interface UscitaCli {
@@ -72,6 +73,14 @@ export async function eseguiCli(
   const args = leggiArgomenti(argv)
   if (!args) {
     uscita.errore(USO)
+    return 64
+  }
+  // Il rapporto di un giro che ha scritto non si sovrascrive: e' l'elenco per annullarlo.
+  const esistente = args.applica
+    ? [args.rapporto!, `${args.rapporto}.piano`].find(f => existsSync(f))
+    : undefined
+  if (esistente) {
+    uscita.errore(`${esistente} esiste gia: usare un nome di rapporto nuovo`)
     return 64
   }
   try {

@@ -112,11 +112,7 @@ async function leggiFir(tx: Tx, tenantId: string, firId?: string): Promise<RigaF
         `${select} AND btrim(coalesce(f.waste_operation_code, '')) = '' ORDER BY f.legacy_key`,
         tenantId
       )
-    : await tx.$queryRawUnsafe<RigaFir[]>(
-        `${select} AND f.id = $2::uuid`,
-        tenantId,
-        firId
-      )
+    : await tx.$queryRawUnsafe<RigaFir[]>(`${select} AND f.id = $2::uuid`, tenantId, firId)
 }
 
 function decidi(f: RigaFir, record: RecordFir | undefined): EsitoCodice {
