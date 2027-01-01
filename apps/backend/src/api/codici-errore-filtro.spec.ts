@@ -32,6 +32,54 @@ function corpo(errore: unknown) {
   return res.json.mock.calls[0][0]
 }
 
+/**
+ * Le eccezioni HTTP del sorgente il cui corpo ha `codice` e non `error`: letterale nella chiamata,
+ * oppure variabile locale inizializzata con un letterale (il caso semplice: niente riassegnazioni,
+ * spread o corpi costruiti da funzioni).
+ */
+function codiciPersi(file: string, testo: string): string[] {
+  const albero = ts.createSourceFile(file, testo, ts.ScriptTarget.Latest, true)
+  const trovate: string[] = []
+  const visita = (nodo: ts.Node): void => {
+    if (ts.isNewExpression(nodo) && nodo.expression.getText().endsWith('Exception')) {
+      let corpoRisposta: ts.Expression | undefined = nodo.arguments?.[0]
+      if (corpoRisposta && ts.isIdentifier(corpoRisposta)) {
+        corpoRisposta = dichiarazioneDi(corpoRisposta)
+      }
+      // `as const` e `satisfies` non cambiano il corpo.
+      while (
+        corpoRisposta &&
+        (ts.isAsExpression(corpoRisposta) || ts.isSatisfiesExpression(corpoRisposta))
+      ) {
+        corpoRisposta = corpoRisposta.expression
+      }
+      if (corpoRisposta && ts.isObjectLiteralExpression(corpoRisposta)) {
+        const chiavi = corpoRisposta.properties.map(p => p.name?.getText())
+        if (chiavi.includes('codice') && !chiavi.includes('error')) {
+          const { line } = albero.getLineAndCharacterOfPosition(nodo.getStart())
+          trovate.push(`${file}:${line + 1}`)
+        }
+      }
+    }
+    ts.forEachChild(nodo, visita)
+  }
+  visita(albero)
+  return trovate
+}
+
+/** Il valore iniziale della variabile, cercata dai blocchi che contengono l'uso verso l'esterno. */
+function dichiarazioneDi(uso: ts.Identifier): ts.Expression | undefined {
+  for (let n: ts.Node = uso.parent; n; n = n.parent) {
+    if (!ts.isBlock(n) && !ts.isSourceFile(n)) continue
+    for (const istruzione of n.statements) {
+      if (!ts.isVariableStatement(istruzione)) continue
+      const d = istruzione.declarationList.declarations.find(x => x.name.getText() === uso.text)
+      if (d) return d.initializer
+    }
+  }
+  return undefined
+}
+
 const daRegola = (controller: { prototype: unknown }, regola: string) =>
   corpo(
     (controller.prototype as any).mappaErroreDominio.call(
@@ -67,32 +115,31 @@ describe('codici d’errore attraverso il filtro globale', () => {
   // Guardia: un'eccezione HTTP con `codice` e senza `error` perde il codice per strada.
   it('nessuna eccezione HTTP porta `codice` senza `error`', () => {
     const radice = join(__dirname, '..')
-    const trovate: string[] = []
     const sorgenti = (readdirSync(radice, { recursive: true }) as string[]).filter(
       f => f.endsWith('.ts') && !f.endsWith('spec.ts')
     )
-
-    for (const file of sorgenti) {
+    const trovate = sorgenti.flatMap(file => {
       const testo = readFileSync(join(radice, file), 'utf8')
-      if (!testo.includes('codice')) continue
-      const albero = ts.createSourceFile(file, testo, ts.ScriptTarget.Latest, true)
-      const visita = (nodo: ts.Node): void => {
-        if (ts.isNewExpression(nodo) && nodo.expression.getText().endsWith('Exception')) {
-          const corpoRisposta = nodo.arguments?.[0]
-          if (corpoRisposta && ts.isObjectLiteralExpression(corpoRisposta)) {
-            const chiavi = corpoRisposta.properties.map(p => p.name?.getText())
-            if (chiavi.includes('codice') && !chiavi.includes('error')) {
-              const { line } = albero.getLineAndCharacterOfPosition(nodo.getStart())
-              trovate.push(`${file}:${line + 1}`)
-            }
-          }
-        }
-        ts.forEachChild(nodo, visita)
-      }
-      visita(albero)
-    }
+      return testo.includes('codice') ? codiciPersi(file, testo) : []
+    })
 
     expect(sorgenti.length).toBeGreaterThan(500)
     expect(trovate).toEqual([])
+  })
+
+  it.each([
+    ['scritto nella chiamata', `throw new ConflictException({ codice: 'X' })`, 1],
+    ['in una variabile locale', `const c = { codice: 'X' }\nthrow new ConflictException(c)`, 1],
+    ['con `as const`', `const c = { codice: 'X' } as const\nthrow new ConflictException(c)`, 1],
+    ['con `satisfies`', `throw new ConflictException({ codice: 'X' } satisfies object)`, 1],
+    ['in forma breve', `const codice = 'X'\nthrow new ConflictException({ codice })`, 1],
+    ['con `error`', `const c = { codice: 'X', error: 'X' }\nnew ConflictException(c)`, 0],
+    [
+      'variabile omonima di un’altra funzione',
+      `function a() { const c = { codice: 'X' } }\nfunction b(c: string) { new ConflictException(c) }`,
+      0,
+    ],
+  ])('la guardia vede il corpo %s', (_caso, sorgente, attese) => {
+    expect(codiciPersi('prova.ts', sorgente)).toHaveLength(attese)
   })
 })

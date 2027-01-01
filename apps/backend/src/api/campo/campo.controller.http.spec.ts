@@ -272,7 +272,7 @@ describe('Campo - catena HTTP', () => {
 
     it('errori dell esito: 404 ritiro, 409 EVENTO_DI_ALTRO_UTENTE, 403 AUTISTA_NON_COLLEGATO', async () => {
       eventi.registra.mockRejectedValueOnce(new RitiroNonTrovatoError())
-      await http().post('/campo/eventi').send(corpoEvento).expect(404)
+      await http().post('/campo/eventi').set('X-Tenant-ID', TENANT).send(corpoEvento).expect(404)
       eventi.registra.mockRejectedValueOnce(new EventoCampoDiAltroUtenteError())
       const c = await http().post('/campo/eventi').send(corpoEvento).expect(409)
       expect(JSON.stringify(c.body)).toContain('EVENTO_DI_ALTRO_UTENTE')
@@ -280,6 +280,39 @@ describe('Campo - catena HTTP', () => {
       const f = await http().post('/campo/eventi').send(corpoEvento).expect(403)
       expect(JSON.stringify(f.body)).toContain('AUTISTA_NON_COLLEGATO')
     })
+
+    // Una scheda aperta prima dell'aggiornamento non manda l'azienda e su 404 scarta la voce
+    // (per le foto cancella anche i byte): al suo posto riceve 426, che ritenta e conserva.
+    it.each([
+      [
+        'esito',
+        () => eventi.registra.mockRejectedValueOnce(new RitiroNonTrovatoError()),
+        () => http().post('/campo/eventi').send(corpoEvento),
+      ],
+      [
+        'ricevuta',
+        () => ricevute.registra.mockRejectedValueOnce(new RitiroNonTrovatoError()),
+        () => http().post('/campo/ricevute').send(corpoRicevuta),
+      ],
+      [
+        'foto',
+        () => foto.registra.mockRejectedValueOnce(new EventoCampoNonTrovatoError()),
+        () =>
+          http()
+            .post(`/campo/eventi/${ID}/foto`)
+            .field('id', RICEVUTA)
+            .field('sha256', 'a'.repeat(64)),
+      ],
+    ])(
+      'app da aggiornare (%s): non un 404, ma 426 con l’invito a riaprirla',
+      async (_n, prepara, invia) => {
+        prepara()
+        const r = await invia().expect(426)
+        expect(r.body.error).toBe('APP_DA_AGGIORNARE')
+        expect(r.body.message).toContain('riaprila')
+        expect(r.body.message).toContain('ripeti')
+      }
+    )
 
     it('invia una ricevuta: il servizio riceve azienda, utente del token e corpo', async () => {
       const r = await http().post('/campo/ricevute').send(corpoRicevuta).expect(200)
@@ -322,7 +355,11 @@ describe('Campo - catena HTTP', () => {
 
     it('errori della ricevuta: 404, 409 con codice, 403', async () => {
       ricevute.registra.mockRejectedValueOnce(new RitiroNonTrovatoError())
-      await http().post('/campo/ricevute').send(corpoRicevuta).expect(404)
+      await http()
+        .post('/campo/ricevute')
+        .set('X-Tenant-ID', TENANT)
+        .send(corpoRicevuta)
+        .expect(404)
       for (const [errore, codice] of [
         [new RicevutaDiAltroUtenteError(), 'RICEVUTA_DI_ALTRO_UTENTE'],
         [
@@ -380,7 +417,8 @@ describe('Campo - catena HTTP', () => {
         b: Buffer = JPEG,
         campi: Record<string, string> = { id: FOTO, sha256: SHA }
       ) => {
-        let r = http().post(`/campo/eventi/${EVENTO}/foto`)
+        // L'app di oggi dice sempre per quale azienda e' nata la voce.
+        let r = http().post(`/campo/eventi/${EVENTO}/foto`).set('X-Tenant-ID', TENANT)
         for (const [k, v] of Object.entries(campi)) r = r.field(k, v)
         return b.length ? r.attach('foto', b, { filename: 'f.jpg', contentType: 'image/jpeg' }) : r
       }
