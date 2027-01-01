@@ -753,9 +753,9 @@ export class TrasbordoTotaleRentriUseCase {
     { daConfermare, ancoraInElaborazione, pressoEnte }: RisultatoRiconciliazione
   ): string | null {
     const aperto = this.invioSenzaEsito(storico)
-    if (aperto && aperto.id !== daConfermare?.id) {
+    if (aperto?.id !== daConfermare?.id) {
       throw this.inVerifica(
-        'Nel frattempo è partito un altro trasbordo totale, ancora senza esito: riprova fra qualche minuto.'
+        'Nel frattempo un altro invio del trasbordo totale ha cambiato la situazione: riprova fra qualche minuto.'
       )
     }
     if (!daConfermare) return null

@@ -797,9 +797,9 @@ export class AnnotazioneRentriUseCase {
     { daConfermare, ancoraInElaborazione, annotazioni = [] }: Riconciliazione
   ): string | null {
     const aperto = this.invioSenzaEsito(storico)
-    if (aperto && aperto.id !== daConfermare?.id) {
+    if (aperto?.id !== daConfermare?.id) {
       throw this.inVerifica(
-        'Nel frattempo è partita un’altra annotazione, ancora senza esito: riprova fra qualche minuto.'
+        'Nel frattempo un altro invio dell’annotazione ha cambiato la situazione: riprova fra qualche minuto.'
       )
     }
     if (!daConfermare) return null

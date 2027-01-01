@@ -737,9 +737,9 @@ export class SostaTecnicaRentriUseCase {
     { daConfermare, ancoraInElaborazione, soste = [] }: Riconciliazione
   ): string | null {
     const aperto = this.invioSenzaEsito(storico)
-    if (aperto && aperto.id !== daConfermare?.id) {
+    if (aperto?.id !== daConfermare?.id) {
       throw this.inVerifica(
-        'Nel frattempo è partita un’altra sosta tecnica, ancora senza esito: riprova fra qualche minuto.'
+        'Nel frattempo un altro invio della sosta tecnica ha cambiato la situazione: riprova fra qualche minuto.'
       )
     }
     if (!daConfermare) return null

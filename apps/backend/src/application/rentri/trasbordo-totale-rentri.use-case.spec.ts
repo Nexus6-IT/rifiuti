@@ -750,6 +750,24 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       })
     })
 
+    it('il tentativo si chiude fra la riconciliazione e l invio: la conferma non basta, nessun POST', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const { conferma } = (await domanda(a)).metadata
+      // Un altro processo chiude il tentativo subito dopo la lettura del dettaglio della riconciliazione.
+      a.client.leggiFormulario.mockImplementationOnce(async () => {
+        await invioSenzaEsito(a, 'INVIATA', null)
+        a.eventi.righe[a.eventi.righe.length - 1].esito = 'ACCETTATA'
+        return { dati_trasbordo_totale: null }
+      })
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_IN_VERIFICA' }),
+        }
+      )
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
     it('conferma superata (l ente mostra altro): si chiede di nuovo', async () => {
       const presso = {
         trasportatore: { ...CORPO.trasportatore, codice_fiscale: '99999999999' },
