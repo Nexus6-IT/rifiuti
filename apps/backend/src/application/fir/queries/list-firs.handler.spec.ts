@@ -140,6 +140,22 @@ describe('ListFIRsQueryHandler', () => {
       expect(result.value.nonLeggibili).toBe(2)
     })
 
+    it('un FIR cancellato fra le due letture non conta in total: l elenco intero resta completo', async () => {
+      const firs = Array.from({ length: 3 }, () => createFIR('tenant-123'))
+      repository.addFIRs(firs)
+      // La seconda lettura (quella con le relazioni) non trova piu' il primo.
+      jest.spyOn(repository, 'findByIds').mockResolvedValue(firs.slice(1))
+
+      const result = await handler.execute(
+        new ListFIRsQuery('tenant-123', 'user-123', undefined, { page: 1, limit: 100_000 })
+      )
+
+      expect(result.value.items).toHaveLength(2)
+      expect(result.value.total).toBe(2)
+      expect(result.value.totalPages).toBe(1)
+      expect(result.value.nonLeggibili).toBe(0)
+    })
+
     it('should list all FIRs for tenant', async () => {
       const fir1 = createFIR('tenant-123')
       const fir2 = createFIR('tenant-123')
