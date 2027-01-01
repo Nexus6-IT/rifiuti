@@ -159,6 +159,70 @@ export function invioAperto(
   return null
 }
 
+/** Identita' dei dati di un invio, dal `payload` dello storico; `null` se non ricostruibile. */
+export type IdentitaInvio = (payload: unknown) => string | null
+
+/**
+ * I tentativi di `operazione` mai chiusi da un esito certo, uno per identita' dei dati (storico dal piu'
+ * recente), dall'ultimo Reset/RollbackFirma accettato. Comprende quelli sostituiti da un invio di altri dati:
+ * possono ancora comparire presso l'ente, e ripeterli puo' duplicarli.
+ */
+export function tentativiSenzaEsito(
+  storico: readonly EventoFirRentri[],
+  operazione: string,
+  identita: IdentitaInvio
+): EventoFirRentri[] {
+  const decise = new Set<string>()
+  // Reinvio confermato e poi rifiutato: per quell'identita' decide la riga che sostituiva.
+  const attese = new Map<string, string>()
+  const aperti: EventoFirRentri[] = []
+  for (const riga of storico) {
+    if (
+      riga.esito === 'ACCETTATA' &&
+      (riga.operazione === 'Reset' || riga.operazione === 'RollbackFirma')
+    ) {
+      break
+    }
+    if (riga.operazione !== operazione) continue
+    const id = identita(riga.payload)
+    if (id === null || decise.has(id)) continue
+    const attesa = attese.get(id)
+    if (attesa !== undefined && attesa !== riga.id) continue
+    if (riga.esito === 'RIFIUTATA') {
+      const sostituito = storico.find(r => r.id === tentativoSostituito(riga))
+      if (sostituito && identita(sostituito.payload) === id) {
+        attese.set(id, sostituito.id)
+        continue
+      }
+    }
+    decise.add(id)
+    if (riga.esito === 'INVIATA' || riga.esito === 'INCERTA') aperti.push(riga)
+  }
+  return aperti
+}
+
+/**
+ * Che cosa riconciliare prima di un invio o di una firma. `soggetto`: il tentativo con gli stessi dati che si
+ * stanno per inviare (`stessa`), altrimenti l'ultimo aperto; e' quello su cui valgono finestra e domanda.
+ * `altri`: i restanti senza esito, da riconoscere se l'ente li mostra.
+ */
+export function tentativiDaRiconciliare(
+  storico: readonly EventoFirRentri[],
+  operazione: string,
+  identita: IdentitaInvio,
+  ultimoAperto: EventoFirRentri | null,
+  stessa: string | null = null
+): { soggetto: EventoFirRentri | null; altri: EventoFirRentri[] } {
+  const aperti = tentativiSenzaEsito(storico, operazione, identita)
+  const stesso = stessa === null ? undefined : aperti.find(r => identita(r.payload) === stessa)
+  const soggetto = stesso ?? ultimoAperto
+  const idSoggetto = soggetto && identita(soggetto.payload)
+  return {
+    soggetto,
+    altri: aperti.filter(r => r.id !== soggetto?.id && identita(r.payload) !== idSoggetto),
+  }
+}
+
 /** La riga che chiude (o adotta) un invio rimasto senza esito, con i suoi dati. */
 export function rigaDiRiconciliazione(
   pendente: EventoFirRentri,

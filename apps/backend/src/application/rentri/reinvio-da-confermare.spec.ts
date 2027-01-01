@@ -8,6 +8,7 @@ import {
   esaminaTransazione,
   improntaPressoEnte,
   invioAperto,
+  tentativiSenzaEsito,
   oraDiRiprova,
 } from './reinvio-da-confermare'
 import { EventoFirRentri } from './eventi-fir-rentri.port'
@@ -16,6 +17,51 @@ const riga = (id: string, esito: EventoFirRentri['esito'], extra: Partial<Evento
   ({ id, esito, operazione: 'X', dettaglioEnte: null, ...extra }) as EventoFirRentri
 
 describe('reinvio da confermare', () => {
+  const id = (payload: unknown) => (payload as string) ?? null
+  const r = (
+    i: string,
+    esito: EventoFirRentri['esito'],
+    payload: string,
+    dopo?: string,
+    operazione = 'X'
+  ) =>
+    riga(i, esito, {
+      payload: payload as never,
+      operazione,
+      dettaglioEnte: dopo ? `nuovo invio confermato dopo il tentativo ${dopo}. x` : null,
+    })
+  const aperti = (...storico: EventoFirRentri[]) =>
+    tentativiSenzaEsito(storico, 'X', id).map(x => x.id)
+
+  it('un tentativo sostituito da altri dati resta senza esito', () => {
+    expect(aperti(r('b', 'ACCETTATA', 'B', 'a'), r('a', 'INCERTA', 'A'))).toEqual(['a'])
+    expect(aperti(r('b', 'INCERTA', 'B', 'a'), r('a', 'INCERTA', 'A'))).toEqual(['b', 'a'])
+  })
+
+  it('un esito certo con la stessa identita chiude', () => {
+    expect(aperti(r('b', 'ACCETTATA', 'A'), r('a', 'INCERTA', 'A'))).toEqual([])
+    expect(aperti(r('b', 'RIFIUTATA', 'A'), r('a', 'INCERTA', 'A'))).toEqual([])
+  })
+
+  it('un reinvio confermato e rifiutato lascia aperto quello che sostituiva', () => {
+    const storico = [
+      r('c', 'RIFIUTATA', 'A', 'b'),
+      r('b2', 'INCERTA', 'A', 'b'),
+      r('b', 'INCERTA', 'A'),
+    ]
+    expect(aperti(r('c', 'RIFIUTATA', 'A', 'b'), r('i', 'INVIATA', 'A', 'b'), storico[2])).toEqual([
+      'b',
+    ])
+  })
+
+  it('dopo un Reset o un RollbackFirma accettati non c e piu nulla', () => {
+    for (const operazione of ['Reset', 'RollbackFirma']) {
+      expect(
+        aperti(r('z', 'ACCETTATA', 'z', undefined, operazione), r('a', 'INCERTA', 'A'))
+      ).toEqual([])
+    }
+  })
+
   const aperta = riga('a', 'INCERTA', { transazioneId: 'tr', createdAt: new Date() })
   const esamina = (errore: unknown) =>
     esaminaTransazione(

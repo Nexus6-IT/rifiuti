@@ -795,6 +795,51 @@ describe('AnnotazioneRentriUseCase', () => {
       expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
     })
 
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'Annotazione',
+        payload: { annotazione: 'Testo B', identificativo_soggetto: CF_TENANT },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[0].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+      await a.eventi.registra({
+        ...base,
+        operazione: 'AcquisizioneFirmaAnnotazione',
+        esito: 'ACCETTATA',
+      })
+    }
+
+    it('A incerta, B confermata e firmata, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      const riga = await invioSenzaEsito(a)
+      await sostituisciConB(a)
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(riga.id)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('A sostituita compare presso l ente dopo B firmata: riconosciuta nostra e firmabile', async () => {
+      const a = ambiente({
+        annotazioniEnte: [nostraNonFirmata(), { ...nostraNonFirmata('Testo B'), dati_firma: {} }],
+      })
+      await invioSenzaEsito(a)
+      await sostituisciConB(a)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({
+        azioni: [{ operazione: 'AcquisizioneFirmaAnnotazione' }],
+      })
+      const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT, utenteId: 'u1' })
+      expect(esito.esito).toBe('COMPLETATA')
+      expect(a.completa.execute).toHaveBeenCalledTimes(1)
+    })
+
     it('conferma superata (elenco cambiato): si chiede di nuovo, nessun POST', async () => {
       const presso: unknown[] = []
       const a = ambiente({ annotazioniEnte: presso })

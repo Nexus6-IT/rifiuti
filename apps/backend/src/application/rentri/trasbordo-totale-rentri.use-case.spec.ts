@@ -711,6 +711,34 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
     })
 
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'TrasbordoTotale',
+        payload: {
+          ...CORPO,
+          trasportatore: { ...CORPO.trasportatore, codice_fiscale: '09876543210' },
+        },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[0].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+    }
+
+    it('A incerto, B confermato e accettato, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      await sostituisciConB(a)
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(a.eventi.righe[0].id)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = ambiente({ trasbordo: null })
       await invioSenzaEsito(a, 'INCERTA', 'tr-x')

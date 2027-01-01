@@ -740,6 +740,50 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
     })
 
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'NuovoDestinatario',
+        payload: { ...CORPO, codice_fiscale: '09876543210' },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[1].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+    }
+
+    it('A incerto, B confermato e accettato, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = await conInvioPerso([])
+      await sostituisciConB(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(a.eventi.righe[1].id)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('A sostituito compare presso l ente (non ultimo) dopo B: riconosciuto nostro, uno snapshot', async () => {
+      const presso: unknown[] = []
+      const a = await conInvioPerso(presso)
+      await sostituisciConB(a)
+      presso.push(nostraVoce, altraVoce)
+      await a.destinatari.aggiungi(TENANT, FIR_ID, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'B',
+        codiceFiscale: '09876543210',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'evento-b',
+      })
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'PRESENTE',
+      })
+      expect(a.destinatari.righe).toHaveLength(2)
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = await conInvioPerso([], { eta: 1000, transazioneId: 'tr-x' })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

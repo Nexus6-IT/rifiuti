@@ -940,6 +940,55 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'SostaTecnica',
+        payload: { ...CORPO, luogo_stazionamento: 'Area B' },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[0].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+      await a.eventi.registra({
+        ...base,
+        operazione: 'AcquisizioneFirmaSostaTecnica',
+        esito: 'ACCETTATA',
+      })
+    }
+
+    it('A incerta, B confermata e firmata, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      await sostituisciConB(a)
+      rimettiAzioni(a)
+      const errore = await domanda(a)
+      expect(errore.metadata.conferma.tentativo).toBe(a.eventi.righe[0].id)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('A sostituita compare presso l ente dopo B firmata: riconosciuta nostra e firmabile', async () => {
+      const a = ambiente({
+        soste: [
+          { ...CORPO, dati_firma: null },
+          { ...CORPO, luogo_stazionamento: 'Area B', dati_firma: {} },
+        ],
+      })
+      await invioSenzaEsito(a, 'INCERTA')
+      await sostituisciConB(a)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({
+        azioni: [{ operazione: 'AcquisizioneFirmaSostaTecnica' }],
+      })
+      const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })
+      expect(esito.esito).toBe('COMPLETATA')
+      expect(a.completa.execute).toHaveBeenCalledTimes(1)
+    })
+
     it('in elaborazione da meno di 24 ore: IN_VERIFICA, nessun POST', async () => {
       const a = await inElaborazione(24 * 3600_000 - 60_000)
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

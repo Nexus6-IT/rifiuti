@@ -723,6 +723,11 @@ luogo identico a quello inviato, se la firma `AcquisizioneFirmaSostaTecnica` e' 
 in carico il rifiuto (e quindi se l'utenza con visibilita' su un trasportatore diverso viene rifiutata), come
 l'ente tratta le date con frazioni di secondo.
 
+Un tentativo senza esito sostituito da un invio con ALTRI dati resta ricordato (fino a un Reset o RollbackFirma
+accettato): se si ripetono i suoi dati vale di nuovo la domanda, e se l'ente lo mostra piu' tardi viene riconosciuto
+come nostro e si puo' firmare. Vale per sosta, annotazione, trasbordo totale e nuovo destinatario; nel trasbordo
+parziale l'identita' e' il numero del FIR figlio (§8.6).
+
 ### 8.5 Trasbordo totale (2026-11-23, FIR in viaggio, P6)
 
 `trasbordo-totale` completato con successo: il formulario passa a `FirmaTrasbordoTotale` e la fake ricorda lo
