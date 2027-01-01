@@ -535,13 +535,13 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       expect(await medio(a)).toBe(7)
     })
 
-    it('PRODUTTORE (ciclo di vita) e PRODUCER (QES) sono lo stesso soggetto: una firma sola', async () => {
+    it('PRODUTTORE (ciclo di vita) e PRODUCER (QES) sono lo stesso soggetto, non due', async () => {
       const a = await azienda()
       await firFirmato(a, [8, 20], { ruoli: ['PRODUTTORE', 'PRODUCER'] }) // un solo soggetto: escluso
-      // produttore alle 8 e di nuovo (QES) alle 20, trasportatore alle 10: 2 ore, non 12
+      // produttore alle 8 e di nuovo (QES) alle 20, trasportatore alle 10: dalla prima all'ultima, 12 ore
       await firFirmato(a, [8, 10, 20], { ruoli: ['PRODUTTORE', 'CARRIER', 'PRODUCER'] })
 
-      expect(await medio(a)).toBe(2)
+      expect(await medio(a)).toBe(12)
     })
 
     it('nessun FIR con due firme: null, non zero', async () => {

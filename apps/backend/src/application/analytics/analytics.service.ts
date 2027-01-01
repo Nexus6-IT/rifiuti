@@ -11,7 +11,6 @@ import {
 } from './popolazione-fir'
 import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
 import { normalizzaRuoloFirma } from '../../infrastructure/signatures/signature-fir.repository'
-import type { SignatureRole } from '../../domain/fir/digital-signature.vo'
 
 /**
  * Analytics Service
@@ -253,11 +252,11 @@ export class AnalyticsService {
   }
 
   /**
-   * Ore medie fra la PRIMA e l'ULTIMA firma dei FIR consegnati. Solo FIR firmati da almeno due
-   * soggetti (le righe di `fir_signatures` sono immutabili: non esistono firme annullate o
-   * sostituite); gli importati sono esclusi. Il ciclo di vita scrive `PRODUTTORE`, la firma
-   * qualificata `PRODUCER` (e cosi' gli altri ruoli): sono lo stesso soggetto, che conta una volta
-   * sola, con la sua prima firma. `null` = nessun FIR da cui misurarlo.
+   * Ore medie fra la PRIMA e l'ULTIMA firma in assoluto dei FIR consegnati, anche se lo stesso
+   * soggetto ha firmato piu' volte. Contano solo i FIR firmati da almeno due soggetti distinti: il
+   * ciclo di vita scrive `PRODUTTORE`, la firma qualificata `PRODUCER` (e cosi' gli altri ruoli), che
+   * sono lo stesso soggetto. Le righe di `fir_signatures` sono immutabili; gli importati sono
+   * esclusi. `null` = nessun FIR da cui misurarlo.
    */
   async getAverageSignatureTime(tenantId: string): Promise<number | null> {
     const firme = await this.prisma.fIRSignature.groupBy({
@@ -267,23 +266,21 @@ export class AnalyticsService {
         fir: { status: { in: ['COMPLETED', 'SYNCED_TO_RENTRI'] }, importSource: null },
       },
       _min: { signedAt: true },
+      _max: { signedAt: true },
     })
 
-    const perFir = new Map<string, Map<SignatureRole, number>>()
+    const perFir = new Map<string, { soggetti: Set<string>; prima: number; ultima: number }>()
     for (const f of firme) {
-      const soggetti = perFir.get(f.firId) ?? new Map<SignatureRole, number>()
-      const soggetto = normalizzaRuoloFirma(f.role)
-      const istante = f._min.signedAt!.getTime()
-      soggetti.set(soggetto, Math.min(istante, soggetti.get(soggetto) ?? istante))
-      perFir.set(f.firId, soggetti)
+      const fir = perFir.get(f.firId) ?? { soggetti: new Set(), prima: Infinity, ultima: -Infinity }
+      fir.soggetti.add(normalizzaRuoloFirma(f.role))
+      fir.prima = Math.min(fir.prima, f._min.signedAt!.getTime())
+      fir.ultima = Math.max(fir.ultima, f._max.signedAt!.getTime())
+      perFir.set(f.firId, fir)
     }
 
     const ore = [...perFir.values()]
-      .filter(soggetti => soggetti.size >= 2)
-      .map(soggetti => {
-        const istanti = [...soggetti.values()]
-        return (Math.max(...istanti) - Math.min(...istanti)) / 3_600_000
-      })
+      .filter(fir => fir.soggetti.size >= 2)
+      .map(fir => (fir.ultima - fir.prima) / 3_600_000)
 
     if (ore.length === 0) return null
 
