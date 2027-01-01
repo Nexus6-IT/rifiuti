@@ -289,6 +289,36 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
     expect(await quanti(a)).toBe(2)
   })
 
+  it('limite esaurito a serie iniziata: le righe restanti non ritentano, le generate restano', async () => {
+    const a = await azienda(4)
+    const ids = await creaRitiri(a, 4)
+    const creazioni = jest.spyOn(creaFir, 'execute')
+    let chiamate = 0
+    // Alla seconda riga, altre richieste generano l'ultimo ritiro e riempiono il limite.
+    durante = async () => {
+      if (++chiamate !== 2) return
+      durante = async () => {}
+      await daRitiri(a, [ids[3]])
+      await aMano(a)
+      await aMano(a)
+    }
+
+    const { righe } = await daRitiri(a, ids)
+
+    const tentati = creazioni.mock.calls.map(c => c[0].ritiroId)
+    creazioni.mockRestore()
+    expect(tentati).not.toContain(ids[2])
+    expect(righe.map(r => r.ritiroId)).toEqual(ids)
+    expect(righe.map(r => r.esito)).toEqual(['CREATO', 'ERRORE', 'ERRORE', 'GIA_GENERATO'])
+    for (const r of righe.slice(1, 3)) {
+      expect(r).toMatchObject({
+        codice: 'LIMITE_FIR_RAGGIUNTO',
+        messaggio: expect.stringContaining('(4/4)'),
+      })
+    }
+    expect(await quanti(a)).toBe(4)
+  })
+
   const pausa = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
   function concorrente(esito: PromiseSettledResult<unknown>) {

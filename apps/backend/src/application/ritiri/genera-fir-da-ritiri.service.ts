@@ -147,7 +147,7 @@ export class GeneraFirDaRitiriService {
         await verificaLotto()
       }
       const righe: EsitoGenerazioneRiga[] = []
-      for (const ritiro of ordinati) {
+      for (const [i, ritiro] of ordinati.entries()) {
         try {
           righe.push(await this.generaUno(tenantId, utenteId, ritiro))
         } catch (err) {
@@ -164,10 +164,36 @@ export class GeneraFirDaRitiriService {
               err instanceof ForbiddenException ? 'LIMITE_FIR_RAGGIUNTO' : 'OPERAZIONE_CONCORRENTE',
             messaggio: err.message,
           })
+          if (err instanceof ForbiddenException) {
+            const resto = ordinati.slice(i + 1).map(r => r.id)
+            righe.push(...(await this.senzaPosto(tenantId, resto, err.message)))
+            break
+          }
         }
       }
       for (const id of ids) if (!trovati.has(id)) righe.push(errore(id, 'RITIRO_NON_TROVATO'))
       return { righe }
+    })
+  }
+
+  /**
+   * Limite esaurito: nessun altro tentativo di creazione. Una sola rilettura, perche' un'altra
+   * richiesta puo' aver generato nel frattempo alcuni dei ritiri rimasti.
+   */
+  private async senzaPosto(
+    tenantId: string,
+    ids: string[],
+    messaggio: string
+  ): Promise<EsitoGenerazioneRiga[]> {
+    if (ids.length === 0) return []
+    const letti = await this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+    const perId = new Map(letti.map(r => [r.id, r]))
+    return ids.map((ritiroId): EsitoGenerazioneRiga => {
+      const r = perId.get(ritiroId)
+      if (!r) return errore(ritiroId, 'RITIRO_NON_TROVATO')
+      if (r.stato !== 'PROGRAMMATO') return errore(ritiroId, 'RITIRO_NON_PROGRAMMATO')
+      if (r.fir) return { ritiroId, esito: 'GIA_GENERATO', firId: r.fir.id }
+      return { ritiroId, esito: 'ERRORE', codice: 'LIMITE_FIR_RAGGIUNTO', messaggio }
     })
   }
 
