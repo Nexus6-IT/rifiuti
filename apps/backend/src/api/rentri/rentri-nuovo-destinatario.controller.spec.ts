@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { validate } from 'class-validator'
+import { ValidationPipe } from '@nestjs/common'
 import { RentriNuovoDestinatarioController } from './rentri-nuovo-destinatario.controller'
 import { NuovoDestinatarioFirRentriDto } from './dto/nuovo-destinatario-fir-rentri.dto'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -37,6 +38,36 @@ describe('RentriNuovoDestinatarioController', () => {
   })
 
   describe('POST :id/destinatario-successivo', () => {
+    it('reinvioConfermato passa dal DTO allo use case e il 409 porta details.conferma', async () => {
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const corpo = await new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }).transform(
+        { ...{ ...dto() }, reinvioConfermato: conferma },
+        { type: 'body', metatype: NuovoDestinatarioFirRentriDto }
+      )
+      useCase.invia.mockRejectedValue(
+        new DomainException('Domanda.', 'BUSINESS_RULE_VIOLATION', {
+          rule: 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+          details: 'Domanda.',
+          conferma,
+        })
+      )
+
+      const errore = await controller
+        .indicaNuovoDestinatario('f', corpo, 'B', 'u1', REQ)
+        .catch(e => e)
+
+      expect(useCase.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+      expect(errore).toBeInstanceOf(ConflictException)
+      expect(errore.getResponse()).toMatchObject({ details: { conferma } })
+    })
+
     it('passa azienda selezionata, utente e dati allo use case', async () => {
       const esito = { operazione: 'NuovoDestinatario' }
       useCase.invia.mockResolvedValue(esito)
