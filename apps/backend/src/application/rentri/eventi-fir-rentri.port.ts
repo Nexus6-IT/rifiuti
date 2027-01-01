@@ -29,6 +29,15 @@ export type NuovoEventoFirRentri = Omit<EventoFirRentri, 'id' | 'createdAt'>
 
 export abstract class IEventiFirRentriRepository {
   abstract registra(evento: NuovoEventoFirRentri): Promise<EventoFirRentri>
+  /**
+   * La riga INVIATA di una scrittura che non si puo' ripetere: sotto il blocco del FIR si inserisce solo se
+   * l'ultima riga della stessa `operazione` e' ancora `ultimoInvioVisto` (`null`: nessuna). `null` in uscita:
+   * un'altra richiesta e' passata nel frattempo, non si scrive e non si invia.
+   */
+  abstract registraInvio(
+    evento: NuovoEventoFirRentri,
+    ultimoInvioVisto: string | null
+  ): Promise<EventoFirRentri | null>
   /** Dal piu' recente; `limite` di default 200. */
   abstract elenca(tenantId: string, firId: string, limite?: number): Promise<EventoFirRentri[]>
 }

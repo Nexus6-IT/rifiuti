@@ -1,6 +1,8 @@
 import { FIR, ParteFIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { TrasmissioneRentriIncertaError } from '../../infrastructure/rentri/rentri-api.client'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
+import { DomainException } from '../../domain/shared/domain-exception'
 import { DatiViaggioFirInMemoria } from './dati-viaggio-fir.in-memoria'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
@@ -645,7 +647,7 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       a.getAzioni.execute.mockReset()
       a.getAzioni.execute.mockResolvedValue({ azioni: [] })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
-        metadata: expect.objectContaining({ rule: 'OPERAZIONE_NON_DISPONIBILE' }),
+        metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_GIA_REGISTRATO' }),
       })
 
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
@@ -667,26 +669,133 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(a.datiViaggio.scritture).toEqual([])
     })
 
-    it('transazione ancora in elaborazione: IN_VERIFICA', async () => {
+    const rimettiAzioni = (a: ReturnType<typeof ambiente>) => {
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoTotale' }] })
+    }
+    const domanda = async (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) => {
+      const errore = await a.useCase.invia(comando(extra)).then(
+        () => {
+          throw new Error('attesa la domanda di conferma')
+        },
+        (e: DomainException) => e
+      )
+      expect(errore.metadata?.rule).toBe('TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE')
+      rimettiAzioni(a)
+      return errore as DomainException & { metadata: Record<string, any> }
+    }
+
+    it.each([
+      ['meno di 24 ore', 'TRASBORDO_TOTALE_IN_VERIFICA', 24 * 3600_000 - 60_000],
+      ['oltre 24 ore', 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE', 24 * 3600_000 + 60_000],
+    ])('transazione in elaborazione da %s: %s, nessun POST', async (_n, rule, eta) => {
       const a = ambiente({ trasbordo: null })
-      await invioSenzaEsito(a, 'INCERTA', 'tr-x', 24 * 3600_000)
+      await invioSenzaEsito(a, 'INCERTA', 'tr-x', eta)
       a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
-        metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_IN_VERIFICA' }),
+        metadata: expect.objectContaining({ rule }),
       })
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
     })
 
-    it("non c'e' presso l'ente e la finestra e passata: RIFIUTATA «non risulta», nessuna tratta, e il nuovo invio parte", async () => {
+    it('transazione non trovata: la finestra non si salta', async () => {
       const a = ambiente({ trasbordo: null })
-      await invioSenzaEsito(a, 'INVIATA', null, 24 * 3600_000)
+      await invioSenzaEsito(a, 'INCERTA', 'tr-x')
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_IN_VERIFICA' }),
+      })
+    })
 
-      await a.useCase.invia(comando())
+    it('assente oltre la finestra: domanda; confermata, un POST con la traccia e nessuna riga RIFIUTATA', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INVIATA', null, 3600_000)
 
-      expect(await esitiTrasbordo(a)).toEqual(['INVIATA', 'RIFIUTATA', 'INVIATA', 'ACCETTATA'])
+      const errore = await domanda(a)
+      expect(errore.metadata.conferma.tentativo).toBe(a.eventi.righe[0].id)
+      expect(errore.metadata.details).toContain('può risultare due volte')
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+      expect(await esitiTrasbordo(a)).toEqual(['INVIATA'])
+
+      await a.useCase.invia(comando({ reinvioConfermato: errore.metadata.conferma }))
+
       expect(a.client.inviaTrasbordoTotale).toHaveBeenCalledTimes(1)
-      // La tratta nasce una volta sola, dal nuovo invio.
+      expect(await esitiTrasbordo(a)).toEqual(['INVIATA', 'INVIATA', 'ACCETTATA'])
+      expect(a.eventi.righe[1].dettaglioEnte).toContain('nuovo invio confermato dopo il tentativo')
       expect(a.datiViaggio.righe.get(FIR_ID)?.tratteAggiuntive).toHaveLength(1)
+    })
+
+    it('«Verifica con l ente» e poi invio: la domanda, non un invio', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toEqual({
+        operazione: 'TrasbordoTotale',
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
+    it('un trasbordo diverso presso l ente con la transazione nota: nessun blocco senza fine', async () => {
+      const a = ambiente({
+        trasbordo: {
+          trasportatore: { ...CORPO.trasportatore, codice_fiscale: '99999999999' },
+          presa_in_carico: { ...CORPO.presa_in_carico, dati_firma_trasportatore: null },
+        },
+      })
+      await invioSenzaEsito(a, 'INCERTA', 'tr-x', 3600_000)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [] })
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'OPERAZIONE_NON_DISPONIBILE' }),
+      })
+    })
+
+    it('il tentativo si chiude fra la riconciliazione e l invio: la conferma non basta, nessun POST', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const { conferma } = (await domanda(a)).metadata
+      // Un altro processo chiude il tentativo subito dopo la lettura del dettaglio della riconciliazione.
+      a.client.leggiFormulario.mockImplementationOnce(async () => {
+        await invioSenzaEsito(a, 'INVIATA', null)
+        a.eventi.righe[a.eventi.righe.length - 1].esito = 'ACCETTATA'
+        return { dati_trasbordo_totale: null }
+      })
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_IN_VERIFICA' }),
+        }
+      )
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
+    it('conferma superata (l ente mostra altro): si chiede di nuovo', async () => {
+      const presso = {
+        trasportatore: { ...CORPO.trasportatore, codice_fiscale: '99999999999' },
+        presa_in_carico: { ...CORPO.presa_in_carico, dati_firma_trasportatore: null },
+      }
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const prima = (await domanda(a)).metadata.conferma
+      a.client.leggiFormulario.mockResolvedValue({ dati_trasbordo_totale: presso })
+
+      const dopo = (await domanda(a, { reinvioConfermato: prima })).metadata.conferma
+
+      expect(dopo.pressoEnte).not.toBe(prima.pressoEnte)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['429 esaurito', new RentriApiError(429, 'Troppe richieste', undefined, true)],
+      ['richiesta non partita', segnaRichiestaNonPartita(new Error('certificato scaduto'))],
+    ])('%s: RIFIUTATA, al tentativo dopo nessuna domanda', async (_n, errore) => {
+      const a = ambiente({ trasbordo: null })
+      a.client.inviaTrasbordoTotale.mockRejectedValueOnce(errore)
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_RENTRI_RIFIUTATO' }),
+      })
+      rimettiAzioni(a)
+      await a.useCase.invia(comando())
+      expect(a.client.inviaTrasbordoTotale).toHaveBeenCalledTimes(2)
     })
 
     it("un trasbordo diverso presso l'ente (altro trasportatore) non e il nostro: non si adotta", async () => {
@@ -722,13 +831,14 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(await a.sessioni.trovaAperta(TENANT, FIR_ID)).toBeNull()
     })
 
-    it('verifica esplicita: assente dopo la finestra = ASSENTE (RIFIUTATA), nessuna tratta; dentro la finestra = 409 IN_VERIFICA; senza invii in sospeso = NIENTE_DA_VERIFICARE', async () => {
+    it('verifica esplicita: assente dopo la finestra = ASSENTE (invio ancora aperto), nessuna tratta; dentro la finestra = 409 IN_VERIFICA; senza invii in sospeso = NIENTE_DA_VERIFICARE', async () => {
       const assente = ambiente({ trasbordo: null })
       await invioSenzaEsito(assente, 'INVIATA', null, 24 * 3600_000)
       await expect(
         assente.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
       ).resolves.toMatchObject({ esito: 'ASSENTE' })
-      expect(await esitiTrasbordo(assente)).toEqual(['INVIATA', 'RIFIUTATA'])
+      // L'assenza non chiude l'invio: resta aperto.
+      expect(await esitiTrasbordo(assente)).toEqual(['INVIATA'])
       expect(assente.datiViaggio.scritture).toEqual([])
 
       const dentro = ambiente({ trasbordo: null })

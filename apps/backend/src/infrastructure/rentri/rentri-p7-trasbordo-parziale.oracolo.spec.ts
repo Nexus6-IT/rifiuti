@@ -579,6 +579,55 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
     }
   }, 60000)
 
+  it('risposta persa prima dell ente e finestra passata: «Riprova» chiede, confermato un solo trasbordo nella fake', async () => {
+    const tenantId = 'tenant-oracolo-p7-persa'
+    const numeroFir = 'BCDFGH00074ZH'
+    await seminaFormulario({ numero_fir: numeroFir, stato: 'InserimentoAccettazione' })
+    const a = await azienda(numeroFir, tenantId)
+    agganciaConfermaAutomatica(a.client)
+    // Il POST non arriva all'ente.
+    const invia = jest
+      .spyOn(a.client, 'inviaTrasbordoParziale')
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+    const completatore = avviaCompletatore()
+
+    try {
+      await expect(a.useCase.invia(COMANDO(a.origine.id, tenantId))).rejects.toMatchObject({
+        metadata: { rule: 'TRASBORDO_PARZIALE_ESITO_INCERTO' },
+      })
+      const [figlio] = await a.trasbordi.elencaFigli(tenantId, a.origine.id)
+      const riprendi = (extra: Record<string, unknown> = {}) =>
+        a.useCase.riprendi({
+          firId: a.origine.id,
+          tenantId,
+          figlioFirId: figlio.firId,
+          utenteId: 'u-1',
+          firmatario: 'Mario Rossi',
+          ...TEMPI,
+          ...extra,
+        })
+      await expect(riprendi()).rejects.toMatchObject({
+        metadata: { rule: 'TRASBORDO_PARZIALE_IN_VERIFICA' },
+      })
+      for (const riga of await a.eventi.elenca(tenantId, a.origine.id)) {
+        riga.createdAt = new Date(Date.now() - 3600_000)
+      }
+
+      const domanda = await riprendi().catch(e => e)
+      expect(domanda.metadata.rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+      expect(invia).toHaveBeenCalledTimes(1)
+
+      await riprendi({ reinvioConfermato: domanda.metadata.conferma })
+
+      expect(invia).toHaveBeenCalledTimes(2)
+      const det = (await dettaglio(a.client, tenantId, numeroFir)) as any
+      expect(det.dati_trasbordi_parziali).toHaveLength(1)
+      expect(await a.trasbordi.elencaFigli(tenantId, a.origine.id)).toHaveLength(1)
+    } finally {
+      completatore.ferma()
+    }
+  }, 60000)
+
   it('due invii concorrenti = UN figlio e UN POST: l altro 409 SESSIONE_FIRMA_IN_CORSO', async () => {
     const tenantId = 'tenant-oracolo-p7-conc'
     await seminaFormulario({ numero_fir: 'BCDFGH00073ZH', stato: 'InserimentoAccettazione' })

@@ -75,6 +75,8 @@ describe('RentriNuovoDestinatarioController', () => {
       'NUOVO_DESTINATARIO_DA_FIRMARE',
       'NUOVO_DESTINATARIO_DI_ALTRO_SOGGETTO',
       'NUOVO_DESTINATARIO_IN_VERIFICA',
+      'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+      'NUOVO_DESTINATARIO_GIA_REGISTRATO',
       'NUOVO_DESTINATARIO_ESITO_INCERTO',
       'SESSIONE_FIRMA_IN_CORSO',
     ])('%s: 409 con codice stabile e messaggio per l utente', async codice => {

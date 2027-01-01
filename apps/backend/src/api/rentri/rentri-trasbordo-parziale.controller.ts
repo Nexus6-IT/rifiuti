@@ -29,6 +29,7 @@ import {
 } from '../../application/rentri/trasbordo-parziale-rentri.use-case'
 import { TrasbordoParzialeFirRentriDto } from './dto/trasbordo-parziale-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
+import { RiprendiTrasbordoParzialeDto } from './dto/riprendi-trasbordo-parziale.dto'
 import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
@@ -58,6 +59,7 @@ const RULE_CONFLITTO = new Set([
   'TRASBORDO_PARZIALE_DA_FIRMARE',
   'TRASBORDO_PARZIALE_DI_ALTRO_SOGGETTO',
   'TRASBORDO_PARZIALE_IN_VERIFICA',
+  'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
   'TRASBORDO_PARZIALE_FIGLIO_NON_DICHIARATO',
   'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO',
   'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
@@ -161,11 +163,15 @@ export class RentriTrasbordoParzialeController {
   })
   @ApiResponse({ status: 201, description: "Trasbordo accettato dall'ente" })
   @ApiResponse({ status: 404, description: 'FIR o figlio non trovato' })
-  @ApiResponse({ status: 409, description: 'Vedi la dichiarazione del trasbordo parziale' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Come la dichiarazione, più TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato)',
+  })
   async riprendiTrasbordoParziale(
     @Param('id') firId: string,
     @Param('figlioId') figlioId: string,
-    @Body() dto: FirmaPartenzaFirRentriDto,
+    @Body() dto: RiprendiTrasbordoParzialeDto,
     @TenantId() tenantId: string,
     @UserId() userId: string,
     @Req() req: any
@@ -183,6 +189,7 @@ export class RentriTrasbordoParzialeController {
         firId,
         tenantId,
         figlioFirId: figlioId,
+        reinvioConfermato: dto?.reinvioConfermato,
         utenteId: userId,
         firmatario: req.user?.email ?? userId,
         correlationId: dto?.correlationId,
@@ -281,6 +288,7 @@ export class RentriTrasbordoParzialeController {
           codice: rule,
           error: rule,
           message: error.metadata?.details ?? error.message,
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
       if (rule && RULE_VALIDAZIONE.has(rule)) {

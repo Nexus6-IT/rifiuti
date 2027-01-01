@@ -1,0 +1,81 @@
+import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
+import {
+  classificaTransazione,
+  confermaValida,
+  dataOraItaliana,
+  eRifiutoCerto,
+  improntaPressoEnte,
+  invioAperto,
+  oraDiRiprova,
+} from './reinvio-da-confermare'
+import { EventoFirRentri } from './eventi-fir-rentri.port'
+
+const riga = (id: string, esito: EventoFirRentri['esito'], extra: Partial<EventoFirRentri> = {}) =>
+  ({ id, esito, operazione: 'X', dettaglioEnte: null, ...extra }) as EventoFirRentri
+
+describe('reinvio da confermare', () => {
+  it.each([400, 401, 403, 404, 413, 415, 422, 423, 429])('status %d = rifiuto certo', status => {
+    expect(eRifiutoCerto(new RentriApiError(status, undefined, undefined, status >= 423))).toBe(
+      true
+    )
+  })
+
+  it.each([408, 409, 500, 502, 503])('status %d resta incerto', status => {
+    expect(eRifiutoCerto(new RentriApiError(status, undefined, undefined, false))).toBe(false)
+  })
+
+  it("un errore senza status e' certo solo se la richiesta non e' partita", () => {
+    expect(eRifiutoCerto(new Error('timeout'))).toBe(false)
+    expect(eRifiutoCerto(segnaRichiestaNonPartita(new Error('certificato')))).toBe(true)
+  })
+
+  const pronta = (errore: boolean) => ({
+    stato: 'COMPLETATA' as const,
+    esito: { errore, validazione: [] as unknown[] },
+  })
+  const ORE_24 = 24 * 3600_000
+
+  it('stati della transazione', () => {
+    const partenza = new Date()
+    expect(classificaTransazione({ stato: 'IN_ELABORAZIONE' }, partenza)).toBe('IN_ELABORAZIONE')
+    expect(classificaTransazione({ stato: 'NON_TROVATA' }, partenza)).toBe('DA_VERIFICARE')
+    expect(classificaTransazione(pronta(false), partenza)).toBe('DA_VERIFICARE')
+    expect(classificaTransazione(pronta(true), partenza)).toBe('RIFIUTATA')
+  })
+
+  it("in elaborazione blocca per 24 ore dall'invio, poi si chiede", () => {
+    const ora = Date.now()
+    const stato = { stato: 'IN_ELABORAZIONE' } as const
+    expect(classificaTransazione(stato, new Date(ora - ORE_24 + 60_000))).toBe('IN_ELABORAZIONE')
+    expect(classificaTransazione(stato, new Date(ora - ORE_24))).toBe('ANCORA_IN_ELABORAZIONE')
+  })
+
+  it("la conferma vale solo per quel tentativo e per quell'elenco", () => {
+    const impronta = improntaPressoEnte(['b', 'a'])
+    expect(impronta).toMatch(/^[0-9a-f]{64}$/)
+    expect(improntaPressoEnte(['a', 'b'])).toBe(impronta)
+    const conferma = { tentativo: 't1', pressoEnte: impronta }
+    expect(confermaValida(conferma, 't1', impronta)).toBe(true)
+    expect(confermaValida(conferma, 't2', impronta)).toBe(false)
+    expect(confermaValida(conferma, 't1', improntaPressoEnte(['a']))).toBe(false)
+    expect(confermaValida(undefined, 't1', impronta)).toBe(false)
+  })
+
+  it('date e ora di riprova sono italiane, arrotondate al minuto successivo', () => {
+    expect(dataOraItaliana('2026-11-18T10:00:00.000Z')).toBe('18/11/2026 11:00')
+    expect(oraDiRiprova(new Date('2026-07-01T10:00:00.000Z'), 16 * 60_000 + 1)).toBe('12:17')
+  })
+
+  it('invio aperto: l ultimo INVIATA o INCERTA; un esito chiuso lo azzera', () => {
+    expect(invioAperto([riga('a', 'INCERTA')], 'X')?.id).toBe('a')
+    expect(invioAperto([riga('b', 'RIFIUTATA'), riga('a', 'INCERTA')], 'X')).toBeNull()
+  })
+
+  it('un nuovo invio confermato e poi rifiutato NON nasconde il tentativo rimasto senza esito', () => {
+    const rifiutata = riga('b', 'RIFIUTATA', {
+      dettaglioEnte: 'nuovo invio confermato dopo il tentativo a. 429',
+    })
+    expect(invioAperto([rifiutata, riga('a', 'INCERTA')], 'X')?.id).toBe('a')
+  })
+})
