@@ -10,7 +10,7 @@
  * generazione: indice parziale `firs_ritiro_attivo_key`) oppure ERRORE con un codice stabile.
  * I messaggi sono fissi e non contengono id.
  */
-import { Injectable, Logger } from '@nestjs/common'
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common'
 import {
   FirGiaGeneratoDalRitiroError,
   RitiroNonProgrammatoError,
@@ -36,6 +36,7 @@ export type CodiceErroreGenerazione =
   | 'CER_NON_VALIDO'
   | 'SEDE_NON_VALIDA'
   | 'ANAGRAFICA_MANCANTE'
+  | 'LIMITE_FIR_RAGGIUNTO'
   | 'ERRORE_INTERNO'
 
 export type EsitoGenerazioneRiga =
@@ -52,7 +53,10 @@ export interface RisultatoGenerazione {
   righe: EsitoGenerazioneRiga[]
 }
 
-const MESSAGGI: Record<CodiceErroreGenerazione, string> = {
+/** `LIMITE_FIR_RAGGIUNTO` non ha un testo fisso: porta quello del piano, con i conteggi. */
+type CodiceConMessaggioFisso = Exclude<CodiceErroreGenerazione, 'LIMITE_FIR_RAGGIUNTO'>
+
+const MESSAGGI: Record<CodiceConMessaggioFisso, string> = {
   RITIRO_NON_TROVATO: 'Ritiro non trovato.',
   RITIRO_NON_PROGRAMMATO: 'Il ritiro non è più programmato: non si può generare il FIR.',
   CER_NON_VALIDO: 'Il codice CER del ritiro non è valido.',
@@ -62,7 +66,7 @@ const MESSAGGI: Record<CodiceErroreGenerazione, string> = {
   ERRORE_INTERNO: 'Errore imprevisto durante la generazione del FIR.',
 }
 
-const errore = (ritiroId: string, codice: CodiceErroreGenerazione): EsitoGenerazioneRiga => ({
+const errore = (ritiroId: string, codice: CodiceConMessaggioFisso): EsitoGenerazioneRiga => ({
   ritiroId,
   esito: 'ERRORE',
   codice,
@@ -70,7 +74,7 @@ const errore = (ritiroId: string, codice: CodiceErroreGenerazione): EsitoGeneraz
 })
 
 /** Codice tipizzato del fallimento di `CreateFIRUseCase`; ogni altro caso e' un errore interno. */
-function codiceDaEsito(codice: string | undefined): CodiceErroreGenerazione {
+function codiceDaEsito(codice: string | undefined): CodiceConMessaggioFisso {
   switch (codice) {
     case CODICI_CREA_FIR.CER_NON_VALIDO:
       return 'CER_NON_VALIDO'
@@ -121,7 +125,21 @@ export class GeneraFirDaRitiriService {
       if (daCreare > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, daCreare)
       const righe: EsitoGenerazioneRiga[] = []
       for (const ritiro of ordinati) {
-        righe.push(await this.generaUno(tenantId, utenteId, ritiro))
+        try {
+          righe.push(await this.generaUno(tenantId, utenteId, ritiro))
+        } catch (err) {
+          // Il limite si e' riempito dopo il controllo del lotto (richieste simultanee). Senza FIR
+          // creati si rifiuta tutto, come il controllo preventivo; altrimenti lo dice la riga.
+          if (!(err instanceof ForbiddenException) || !righe.some(r => r.esito === 'CREATO')) {
+            throw err
+          }
+          righe.push({
+            ritiroId: ritiro.id,
+            esito: 'ERRORE',
+            codice: 'LIMITE_FIR_RAGGIUNTO',
+            messaggio: err.message,
+          })
+        }
       }
       for (const id of ids) if (!trovati.has(id)) righe.push(errore(id, 'RITIRO_NON_TROVATO'))
       return { righe }
@@ -187,10 +205,12 @@ export class GeneraFirDaRitiriService {
         c.ritiroId
       )
 
-      const esito = await this.creaFir.execute(comando)
+      const primaDiScrivere = await this.abbonamenti.controlloLimiteFir(tenantId)
+      const esito = await this.creaFir.execute(comando, { primaDiScrivere })
       if (esito.isFailure) return errore(ritiroId, codiceDaEsito(esito.code))
       return { ritiroId, esito: 'CREATO', firId: esito.value.id }
     } catch (err) {
+      if (err instanceof ForbiddenException) throw err
       if (err instanceof FirGiaGeneratoDalRitiroError) return this.giaGenerato(tenantId, ritiroId)
       if (err instanceof RitiroNonProgrammatoError)
         return errore(ritiroId, 'RITIRO_NON_PROGRAMMATO')

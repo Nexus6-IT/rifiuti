@@ -35,7 +35,11 @@ describe('FIRControllerV2 — azienda selezionata e ruolo effettivo', () => {
   let lista: { execute: jest.Mock }
   let dettaglio: { execute: jest.Mock }
   let modifica: { execute: jest.Mock }
-  let enforcement: { assertNotSuspended: jest.Mock; assertFirLimitNotReached: jest.Mock }
+  let enforcement: {
+    assertNotSuspended: jest.Mock
+    assertFirLimitNotReached: jest.Mock
+    controlloLimiteFir: jest.Mock
+  }
 
   const controller = (membership = ruoli('OPERATOR')) =>
     new FIRControllerV2(
@@ -67,6 +71,7 @@ describe('FIRControllerV2 — azienda selezionata e ruolo effettivo', () => {
     enforcement = {
       assertNotSuspended: jest.fn().mockResolvedValue(undefined),
       assertFirLimitNotReached: jest.fn().mockResolvedValue(undefined),
+      controlloLimiteFir: jest.fn().mockResolvedValue(undefined),
     }
   })
 

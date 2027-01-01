@@ -232,7 +232,9 @@ export class FIRControllerV2 {
       datiViaggioDaDto(dto)
     )
 
-    const result = await this.createFIRUseCase.execute(command)
+    // Il limite si ricontrolla nella transaction che scrive: due richieste simultanee.
+    const primaDiScrivere = await this.enforcement.controlloLimiteFir(tenantId)
+    const result = await this.createFIRUseCase.execute(command, { primaDiScrivere })
 
     if (result.isFailure) {
       throw new BadRequestException(result.error)

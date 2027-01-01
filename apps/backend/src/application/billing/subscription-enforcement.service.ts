@@ -10,7 +10,7 @@
  */
 
 import { Injectable, ForbiddenException } from '@nestjs/common'
-import { SubscriptionStatus } from '@prisma/client'
+import { SubscriptionStatus, type Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
 import { StripeService } from './stripe.service'
@@ -70,28 +70,61 @@ export class SubscriptionEnforcementService {
   }
 
   /**
-   * Verifica il limite mensile FIR prima della creazione.
-   * Conta i FIR creati nel mese solare corrente (non cancellati).
+   * Verifica il limite mensile FIR prima della creazione: controllo preventivo, che risponde
+   * presto ma non basta contro richieste simultanee (vedi `controlloLimiteFir`).
    *
    * @param quanti - FIR che si stanno per creare insieme: devono starci tutti.
    * @throws ForbiddenException se il limite è raggiunto, con messaggio chiaro.
    */
   async assertFirLimitNotReached(tenantId: string, quanti = 1): Promise<void> {
-    // Il VALORE del tetto viene dal piano della madre; il CONTEGGIO resta
-    // della singola azienda (tetto per azienda, non di gruppo).
+    const limite = await this.limiteFirMensile(tenantId)
+    if (limite === 0) return
+    await this.verificaConteggioFir(this.prisma, tenantId, limite, quanti)
+  }
+
+  /**
+   * Controllo da eseguire DENTRO la transaction che scrive il FIR: prende l'advisory lock
+   * dell'azienda (rilasciato al commit) e riconta, cosi' due richieste simultanee non superano
+   * il limite. Va preso come primo lock della transaction. `undefined` senza limite: nessun lock.
+   *
+   * Il contratto si legge qui, prima della transaction: sotto lock non si deve chiedere una
+   * seconda connessione al pool.
+   */
+  async controlloLimiteFir(
+    tenantId: string
+  ): Promise<((transazione: unknown) => Promise<void>) | undefined> {
+    const limite = await this.limiteFirMensile(tenantId)
+    if (limite === 0) return undefined
+    return async transazione => {
+      const tx = transazione as Prisma.TransactionClient
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${tenantId}`}, 0))`
+      await this.verificaConteggioFir(tx, tenantId, limite, 1)
+    }
+  }
+
+  /**
+   * Limite 0 = illimitato (convenzione interna, ENTERPRISE); 0 anche per un tenant non trovato.
+   * Il VALORE del tetto viene dal piano della madre; il CONTEGGIO resta della singola azienda
+   * (tetto per azienda, non di gruppo).
+   */
+  private async limiteFirMensile(tenantId: string): Promise<number> {
     const tenant = await this.contratto.caricaContratto(tenantId)
+    return tenant?.firLimitPerMonth ?? 0
+  }
 
-    if (!tenant) return
-
-    // Limite 0 = illimitato (convenzione interna, ENTERPRISE).
-    if (tenant.firLimitPerMonth === 0) return
-
+  /** Conta i FIR creati nel mese solare corrente (non annullati) e li confronta col limite. */
+  private async verificaConteggioFir(
+    client: Pick<Prisma.TransactionClient, 'fIR'>,
+    tenantId: string,
+    limite: number,
+    quanti: number
+  ): Promise<void> {
     // Inizio e fine del mese solare corrente.
     const now = new Date()
     const meseInizio = new Date(now.getFullYear(), now.getMonth(), 1)
     const meseFine = new Date(now.getFullYear(), now.getMonth() + 1, 1)
 
-    const count = await this.prisma.fIR.count({
+    const count = await client.fIR.count({
       where: {
         tenantId,
         createdAt: { gte: meseInizio, lt: meseFine },
@@ -100,17 +133,17 @@ export class SubscriptionEnforcementService {
       },
     })
 
-    if (count >= tenant.firLimitPerMonth) {
+    if (count >= limite) {
       throw new ForbiddenException(
-        `Limite mensile FIR raggiunto (${count}/${tenant.firLimitPerMonth}). ` +
+        `Limite mensile FIR raggiunto (${count}/${limite}). ` +
           'Aggiorna il piano per creare più formulari o attendi il prossimo mese.'
       )
     }
 
-    const restanti = tenant.firLimitPerMonth - count
+    const restanti = limite - count
     if (quanti > restanti) {
       throw new ForbiddenException(
-        `Limite mensile FIR: puoi crearne ancora al massimo ${restanti} su ${tenant.firLimitPerMonth}. ` +
+        `Limite mensile FIR: puoi crearne ancora al massimo ${restanti} su ${limite}. ` +
           'Selezionane meno o aggiorna il piano.'
       )
     }

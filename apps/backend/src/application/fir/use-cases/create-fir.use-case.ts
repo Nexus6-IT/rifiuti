@@ -3,8 +3,12 @@
  * Business logic orchestration
  */
 
+import { ForbiddenException } from '@nestjs/common'
 import { FIR, TrattaTrasportoFIR } from '../../../domain/fir/aggregates/fir.aggregate'
-import { IFIRRepository } from '../../../domain/fir/repositories/fir-repository.interface'
+import {
+  IFIRRepository,
+  OpzioniSalvataggioFir,
+} from '../../../domain/fir/repositories/fir-repository.interface'
 import { ICERRepository } from '../../../domain/cer/repositories/cer-repository.interface'
 import { ProduttoreRepository } from '../../../domain/registry/repositories/produttore.repository'
 import { TrasportatoreRepository } from '../../../domain/registry/repositories/trasportatore.repository'
@@ -48,7 +52,14 @@ export class CreateFIRUseCase {
     private readonly datiViaggioRepository?: IDatiViaggioFirRepository
   ) {}
 
-  async execute(command: CreateFIRCommand): Promise<Result<FIR>> {
+  /**
+   * @param opzioni.primaDiScrivere controllo nella transaction che scrive il FIR (limite mensile del
+   * piano). Lo passa solo chi e' soggetto al limite; il suo rifiuto risale al chiamante.
+   */
+  async execute(
+    command: CreateFIRCommand,
+    opzioni?: Pick<OpzioniSalvataggioFir, 'primaDiScrivere'>
+  ): Promise<Result<FIR>> {
     // 1. Normalize + validate CER code. Il catalogo memorizza i codici nel
     //    formato canonico "NN NN NN" (con spazi, "*" per i pericolosi): si
     //    accetta anche l'input senza spazi (es. "200301") normalizzandolo.
@@ -162,7 +173,7 @@ export class CreateFIRUseCase {
       })
 
       // 5. Persist FIR
-      await this.firRepository.save(fir)
+      await this.firRepository.save(fir, opzioni)
 
       // 5b. FIR in viaggio P2: dati di quantita' e trasporto noti (colonne fuori dall'aggregate).
       if (this.datiViaggioRepository && haDatiViaggio(command.datiViaggio) && command.tenantId) {
@@ -186,7 +197,9 @@ export class CreateFIRUseCase {
       if (
         error instanceof RitiroNonProgrammatoError ||
         error instanceof FirGiaGeneratoDalRitiroError ||
-        error instanceof RitiroNonTrovatoError
+        error instanceof RitiroNonTrovatoError ||
+        // Rifiuto del limite di piano (`primaDiScrivere`): resta un 403 con il suo messaggio.
+        error instanceof ForbiddenException
       ) {
         throw error
       }

@@ -22,6 +22,12 @@ export interface FIRSearchFilters {
  */
 export interface OpzioniSalvataggioFir {
   verificaVersione?: boolean
+  /**
+   * Eseguito come primo passo della transaction di salvataggio (limite mensile dei FIR: lock e
+   * conteggio insieme alla scrittura). Se lancia, non si scrive nulla. Il client di transaction e'
+   * opaco per il dominio.
+   */
+  primaDiScrivere?: (transazione: unknown) => Promise<void>
 }
 
 /**
