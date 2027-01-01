@@ -696,6 +696,62 @@ describe('TrasbordoTotaleRentriUseCase', () => {
         metadata: expect.objectContaining({ rule }),
       })
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+      if (rule.endsWith('IN_VERIFICA')) {
+        const errore = await a.useCase.invia(comando()).catch(e => e)
+        expect(errore.metadata.details).toMatch(
+          /dal \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} potrai confermare/
+        )
+      }
+    })
+
+    it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', 'tr-403', 3600_000)
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'TrasbordoTotale',
+        payload: {
+          ...CORPO,
+          trasportatore: { ...CORPO.trasportatore, codice_fiscale: '09876543210' },
+        },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[0].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+    }
+
+    it('A incerto, B confermato e accettato, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      await sostituisciConB(a)
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(a.eventi.righe[0].id)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = ambiente({ trasbordo: { presa_in_carico: {} } })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
     })
 
     it('transazione non trovata: la finestra non si salta', async () => {
@@ -722,6 +778,23 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(await esitiTrasbordo(a)).toEqual(['INVIATA', 'INVIATA', 'ACCETTATA'])
       expect(a.eventi.righe[1].dettaglioEnte).toContain('nuovo invio confermato dopo il tentativo')
       expect(a.datiViaggio.righe.get(FIR_ID)?.tratteAggiuntive).toHaveLength(1)
+    })
+
+    it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const { conferma } = (await domanda(a)).metadata
+      a.client.inviaTrasbordoTotale.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_RENTRI_RIFIUTATO' }),
+        }
+      )
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+      expect(a.client.inviaTrasbordoTotale).toHaveBeenCalledTimes(1)
     })
 
     it('«Verifica con l ente» e poi invio: la domanda, non un invio', async () => {

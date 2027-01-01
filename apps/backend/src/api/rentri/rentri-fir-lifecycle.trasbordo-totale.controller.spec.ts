@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { validate } from 'class-validator'
+import { ValidationPipe } from '@nestjs/common'
 import { RentriFirLifecycleController } from './rentri-fir-lifecycle.controller'
 import { TrasbordoTotaleFirRentriDto } from './dto/trasbordo-totale-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
@@ -55,6 +56,36 @@ describe('RentriFirLifecycleController — trasbordo totale', () => {
   })
 
   describe('POST :id/trasbordo-totale', () => {
+    it('reinvioConfermato passa dal DTO allo use case e il 409 porta details.conferma', async () => {
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const corpo = await new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }).transform(
+        { ...{ ...dto() }, reinvioConfermato: conferma },
+        { type: 'body', metatype: TrasbordoTotaleFirRentriDto }
+      )
+      trasbordo.invia.mockRejectedValue(
+        new DomainException('Domanda.', 'BUSINESS_RULE_VIOLATION', {
+          rule: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+          details: 'Domanda.',
+          conferma,
+        })
+      )
+
+      const errore = await controller
+        .dichiaraTrasbordoTotale('f', corpo, 'B', 'u1', REQ)
+        .catch(e => e)
+
+      expect(trasbordo.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+      expect(errore).toBeInstanceOf(ConflictException)
+      expect(errore.getResponse()).toMatchObject({ details: { conferma } })
+    })
+
     it('passa azienda selezionata, utente e tutti i dati allo use case', async () => {
       const esito = {
         operazione: 'TrasbordoTotale',

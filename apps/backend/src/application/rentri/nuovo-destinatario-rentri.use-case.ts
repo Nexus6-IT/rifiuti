@@ -20,6 +20,9 @@ import {
   esaminaTransazione,
   esigiConferma,
   invioAperto,
+  quandoSiPotraDecidere,
+  IdentitaInvio,
+  tentativiDaRiconciliare,
   motivoRifiutoCerto,
   oraDiRiprova,
   rigaDiRiconciliazione,
@@ -141,6 +144,7 @@ interface RisultatoRiconciliazione {
   ancoraInElaborazione?: boolean
   /** I destinatari successivi del dettaglio letto. */
   pressoEnte?: IdentitaDestinatario[]
+  illeggibili?: number
 }
 
 export interface EsitoVerificaNuovoDestinatario {
@@ -233,7 +237,12 @@ export class NuovoDestinatarioRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let esito: { statoDopo: StatoFormulario | null; destinatarioLocaleCreato: boolean }
     try {
-      const riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(
+        fir,
+        tenantId,
+        correlationId,
+        scelto.corpo
+      )
       esito = await this.scrivi(fir, scelto, comando, riconciliazione)
     } finally {
       await this.rilascia(prenotazione)
@@ -298,7 +307,7 @@ export class NuovoDestinatarioRentriUseCase {
 
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte. Il suo id e' la
     // chiave di idempotenza dello snapshot.
-    const confermato = this.verificaConferma(comando, storico, riconciliazione)
+    const confermato = this.verificaConferma(comando, scelto.corpo, storico, riconciliazione)
     const inviata = await this.eventi.registraInvio(
       {
         tenantId,
@@ -602,7 +611,8 @@ export class NuovoDestinatarioRentriUseCase {
     correlationId?: string
   ): Promise<RisultatoRiconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
-    if (!this.invioSenzaEsito(storico)) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const { soggetto, altri } = this.daRiconciliare(storico)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
     const prenotazione = await this.prenotaInvio(tenantId, fir.id, utenteId)
     try {
       return await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
@@ -627,16 +637,17 @@ export class NuovoDestinatarioRentriUseCase {
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
-    correlationId?: string
+    correlationId?: string,
+    corpo?: unknown
   ): Promise<RisultatoRiconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
-    const aperto = this.invioSenzaEsito(storico)
-    if (!aperto) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const { soggetto, altri } = this.daRiconciliare(storico, corpo)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
 
     let completataSenzaErrore = false
     const esame = await esaminaTransazione(
       storico,
-      aperto,
+      soggetto,
       async id => {
         const transazione = await this.rentriApiClient.leggiStatoTransazione(tenantId, id)
         completataSenzaErrore = transazione.stato === 'COMPLETATA' && !transazione.esito.errore
@@ -646,13 +657,12 @@ export class NuovoDestinatarioRentriUseCase {
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
-        "L'ultimo nuovo destinatario inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+        "L'ultimo nuovo destinatario inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
       )
     }
     // Transazione conclusa con errore e nessun tentativo precedente: l'ente non ha il destinatario.
-    if (!esame) return { esito: 'ASSENTE' }
-    const { pendente, ancoraInElaborazione } = esame
-    const inviato = identitaDaCorpo(pendente.payload)
+    if (!esame && altri.length === 0) return { esito: 'ASSENTE' }
 
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
@@ -662,60 +672,39 @@ export class NuovoDestinatarioRentriUseCase {
     const tutti = await this.destinatari.elenca(tenantId, fir.id)
     const registrati = tutti.filter(d => !d.annullato)
     const ultimo = dellEnte[dellEnte.length - 1] ?? null
+    const corrisponde = (pendente: EventoFirRentri) => (voce: IdentitaDestinatario) => {
+      const inviato = identitaDaCorpo(pendente.payload)
+      return inviato !== null && stessaIdentita(voce, inviato)
+    }
     // Il processo e' morto DOPO lo snapshot e PRIMA della riga ACCETTATA: la copia locale di QUESTO invio c'e' gia'
     // (chiave = id della riga INVIATA), quindi l'ente lo ha accettato. Senza questo ramo il conteggio qui sotto
     // lo scambierebbe per un destinatario vecchio.
-    const giaRegistrato = tutti.some(d => d.eventoInvioId === pendente.id)
-    const nostro = (voce: IdentitaDestinatario) => inviato !== null && stessaIdentita(voce, inviato)
-    const presente =
-      giaRegistrato ||
-      // Fra le voci in piu' di quelle registrate qui (un destinatario ripetuto non va scambiato per il nostro).
-      dellEnte.slice(registrati.length).some(nostro) ||
-      // Transazione conclusa senza errore: basta il contenuto dell'ultima voce.
-      (completataSenzaErrore && ultimo !== null && nostro(ultimo))
-
-    if (presente) {
-      // Esito positivo dell'ente (accertato): lo snapshot nasce ora, una volta sola.
-      const { creato, dettaglio: nota } = await this.salvaSnapshotDaPayload(
-        fir,
-        tenantId,
-        pendente,
-        correlationId
-      )
-      // Lo stato si rilegge con `/stato` (la lettura che il contratto garantisce), non dal dettaglio.
-      const statoDopo = await this.rileggiStatoEApplica(
-        fir,
-        tenantId,
-        fir.rentriNumeroFir as string,
-        correlationId
-      )
-      await this.registraEvento(
-        rigaDiRiconciliazione(
-          pendente,
-          'ACCETTATA',
-          'riconciliata: nuovo destinatario trovato nel dettaglio del formulario con lo stesso identificativo' +
-            (nota ? `; ${nota}` : ''),
-          statoDopo
-        )
-      )
-      this.logger.info(
-        'Invio di nuovo destinatario senza esito riconciliato: presente presso l’ente',
-        {
-          firId: fir.id,
-          tenantId,
-          eventoId: pendente.id,
-          destinatarioLocaleCreato: creato,
-          correlationId,
-        }
-      )
-      const corpo = pendente.payload as { denominazione?: unknown; codice_fiscale?: unknown } | null
-      return {
-        esito: 'PRESENTE',
-        destinatarioLocaleCreato: creato,
-        adottato: String(corpo?.denominazione ?? corpo?.codice_fiscale ?? 'indicato'),
+    const giaRegistrato = (pendente: EventoFirRentri) =>
+      tutti.some(d => d.eventoInvioId === pendente.id)
+    if (esame) {
+      const { pendente } = esame
+      const nostro = corrisponde(pendente)
+      const presente =
+        giaRegistrato(pendente) ||
+        // Fra le voci in piu' di quelle registrate qui (un destinatario ripetuto non va scambiato per il nostro).
+        dellEnte.slice(registrati.length).some(nostro) ||
+        // Transazione conclusa senza errore: basta il contenuto dell'ultima voce.
+        (completataSenzaErrore && ultimo !== null && nostro(ultimo))
+      if (presente) {
+        return this.adotta(fir, tenantId, pendente, correlationId)
       }
     }
+    // I tentativi sostituiti: l'ente puo' averli messi prima di quelli registrati qui, quindi si tolgono dalle
+    // sue voci quelle gia' registrate (per identificativo) invece di contarle.
+    const nonRegistrate = vociNonRegistrate(dellEnte, registrati)
+    for (const pendente of altri) {
+      if (giaRegistrato(pendente) || nonRegistrate.some(corrisponde(pendente))) {
+        return this.adotta(fir, tenantId, pendente, correlationId)
+      }
+    }
+    if (!esame) return { esito: soggetto ? 'ASSENTE' : 'NIENTE_DA_VERIFICARE' }
 
+    const { pendente, ancoraInElaborazione } = esame
     if (
       Date.now() - pendente.createdAt.getTime() <
       FINESTRA_RICONCILIAZIONE_NUOVO_DESTINATARIO_MS
@@ -730,16 +719,77 @@ export class NuovoDestinatarioRentriUseCase {
       daConfermare: pendente,
       ancoraInElaborazione,
       pressoEnte: dellEnte,
+      illeggibili: dellEnte.filter(v => v.codiceFiscale === null && v.numIscrSito === null).length,
+    }
+  }
+
+  /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
+  private daRiconciliare(storico: EventoFirRentri[], corpo?: unknown) {
+    return tentativiDaRiconciliare(
+      storico,
+      OPERAZIONE_INVIO,
+      identitaInvio,
+      this.invioSenzaEsito(storico),
+      corpo === undefined ? null : identitaInvio(corpo)
+    )
+  }
+
+  /** L'ente ha il destinatario di quel tentativo: snapshot, stato riletto, riga `ACCETTATA` «riconciliata». */
+  private async adotta(
+    fir: FIR,
+    tenantId: string,
+    pendente: EventoFirRentri,
+    correlationId?: string
+  ): Promise<RisultatoRiconciliazione> {
+    // Esito positivo dell'ente (accertato): lo snapshot nasce ora, una volta sola.
+    const { creato, dettaglio: nota } = await this.salvaSnapshotDaPayload(
+      fir,
+      tenantId,
+      pendente,
+      correlationId
+    )
+    // Lo stato si rilegge con `/stato` (la lettura che il contratto garantisce), non dal dettaglio.
+    const statoDopo = await this.rileggiStatoEApplica(
+      fir,
+      tenantId,
+      fir.rentriNumeroFir as string,
+      correlationId
+    )
+    await this.registraEvento(
+      rigaDiRiconciliazione(
+        pendente,
+        'ACCETTATA',
+        'riconciliata: nuovo destinatario trovato nel dettaglio del formulario con lo stesso identificativo' +
+          (nota ? `; ${nota}` : ''),
+        statoDopo
+      )
+    )
+    this.logger.info(
+      'Invio di nuovo destinatario senza esito riconciliato: presente presso l’ente',
+      {
+        firId: fir.id,
+        tenantId,
+        eventoId: pendente.id,
+        destinatarioLocaleCreato: creato,
+        correlationId,
+      }
+    )
+    const corpo = pendente.payload as { denominazione?: unknown; codice_fiscale?: unknown } | null
+    return {
+      esito: 'PRESENTE',
+      destinatarioLocaleCreato: creato,
+      adottato: String(corpo?.denominazione ?? corpo?.codice_fiscale ?? 'indicato'),
     }
   }
 
   /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
   private verificaConferma(
     comando: ComandoNuovoDestinatario,
+    richiesta: unknown,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, pressoEnte = [] }: RisultatoRiconciliazione
+    { daConfermare, ancoraInElaborazione, pressoEnte = [], illeggibili }: RisultatoRiconciliazione
   ): string | null {
-    if (this.invioSenzaEsito(storico)?.id !== daConfermare?.id) {
+    if (this.daRiconciliare(storico, richiesta).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
         'Nel frattempo un altro invio del nuovo destinatario ha cambiato la situazione: riprova fra qualche minuto.'
       )
@@ -760,6 +810,7 @@ export class NuovoDestinatarioRentriUseCase {
       tentativo: daConfermare,
       voci: pressoEnte.map((v, i) => `${i}:${v.codiceFiscale ?? ''}:${v.numIscrSito ?? ''}`),
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di destinatario confermato dopo un invio senza esito', {
       firId: comando.firId,
@@ -1100,6 +1151,27 @@ function identitaDaOggetto(dato: unknown): IdentitaDestinatario | null {
       : null
   if (codiceFiscale === null && numIscrSito === null) return null
   return { codiceFiscale, numIscrSito }
+}
+
+/** Identificativo del destinatario inviato, come chiave dei tentativi. */
+const identitaInvio: IdentitaInvio = payload => {
+  const i = identitaDaCorpo(payload)
+  return i && `${i.codiceFiscale ?? ''}|${i.numIscrSito ?? ''}`
+}
+
+/** Le voci dell'ente che non corrispondono a un destinatario gia' registrato qui (una per registrazione). */
+function vociNonRegistrate(
+  dellEnte: IdentitaDestinatario[],
+  registrati: { codiceFiscale: string | null; corpo: unknown }[]
+): IdentitaDestinatario[] {
+  const resto = [...dellEnte]
+  for (const d of registrati) {
+    const identita =
+      identitaDaCorpo(d.corpo) ?? identitaDaOggetto({ codice_fiscale: d.codiceFiscale })
+    const i = identita ? resto.findIndex(voce => stessaIdentita(voce, identita)) : -1
+    if (i >= 0) resto.splice(i, 1)
+  }
+  return resto
 }
 
 /** Il corpo inviato, riletto dal payload dello storico; `null` se senza identificativo (non si adotta a scatola chiusa). */

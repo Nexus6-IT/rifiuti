@@ -24,6 +24,10 @@ import {
   esaminaTransazione,
   esigiConferma,
   invioAperto,
+  quandoSiPotraDecidere,
+  IdentitaInvio,
+  tentativiDaRiconciliare,
+  vociIlleggibili,
   motivoRifiutoCerto,
   oraDiRiprova,
   rigaDiRiconciliazione,
@@ -156,6 +160,7 @@ interface Riconciliazione {
   ancoraInElaborazione?: boolean
   /** Le soste del dettaglio letto. */
   soste?: SostaDellEnte[]
+  illeggibili?: number
 }
 
 /**
@@ -217,7 +222,12 @@ export class SostaTecnicaRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let statoDopo: StatoFormulario | null
     try {
-      const riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(
+        fir,
+        tenantId,
+        correlationId,
+        corpo
+      )
       statoDopo = await this.scrivi(fir, corpo, comando, riconciliazione)
     } finally {
       await this.rilascia(prenotazione)
@@ -299,7 +309,7 @@ export class SostaTecnicaRentriUseCase {
       )
     }
 
-    const confermato = this.verificaConferma(tenantId, comando, storico, riconciliazione)
+    const confermato = this.verificaConferma(tenantId, comando, corpo, storico, riconciliazione)
 
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte.
     const inviata = await this.eventi.registraInvio(
@@ -632,76 +642,116 @@ export class SostaTecnicaRentriUseCase {
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
-    correlationId?: string
+    correlationId?: string,
+    corpo?: CorpoSosta
   ): Promise<Riconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico, corpo)
     const esame = await esaminaTransazione(
       storico,
-      this.invioSenzaEsito(storico),
+      soggetto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       riga => this.registraEvento(riga)
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
-        "L'ultima sosta tecnica inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+        "L'ultima sosta tecnica inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
       )
     }
-    if (!esame) return {}
-    const { pendente, ancoraInElaborazione } = esame
+    if (!esame && altri.length === 0) return {}
 
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
       fir.rentriNumeroFir as string
     )
     const soste = sosteDelDettaglio(dettaglio.dati_soste_tecniche)
-    const inviato = corpoDaPayload(pendente.payload)
-    const hash = inviato && sostaSha256(inviato)
-    // Al massimo una sosta non firmata alla volta (`FirmaSostaTecnica`): se l'ente ne mostra piu' d'una
-    // non si sa quale sia la nostra e non si adotta quella non firmata.
-    const nonFirmate = soste.filter(s => !s.firmata)
-    const daFirmare = nonFirmate.length === 1 && sostaSha256(nonFirmate[0].corpo) === hash
-    const firmata = !daFirmare && soste.some(s => s.firmata && sostaSha256(s.corpo) === hash)
-
-    if (inviato && (daFirmare || firmata)) {
-      const statoFormularioDopo = dettaglio.stato_formulario ?? null
-      await this.registraEvento(
-        rigaDiRiconciliazione(
-          pendente,
-          'ACCETTATA',
-          `riconciliata: sosta tecnica trovata nel dettaglio del formulario, ${firmata ? 'firmata' : 'non firmata'}, con lo stesso luogo e gli stessi istanti`,
-          statoFormularioDopo
-        )
-      )
-      // Gia' firmata: anche la riga di firma, altrimenti risulterebbe ancora da firmare.
-      if (firmata) {
-        await this.registraEvento({
-          tenantId,
-          firId: fir.id,
-          operazione: OPERAZIONE_FIRMA,
-          payload: { transazioneIdSosta: pendente.transazioneId, sostaSha256: hash },
-          transazioneId: null,
-          esito: 'ACCETTATA',
-          dettaglioEnte: 'riconciliata: firmata fuori da WasteFlow',
-          statoFormularioDopo,
-          utenteId: null,
-        })
-      }
-      this.logger.info('Invio di sosta tecnica senza esito riconciliato: presente presso l’ente', {
-        firId: fir.id,
+    for (const pendente of [...(esame ? [esame.pendente] : []), ...altri]) {
+      const adottata = await this.adottaSePresente(
+        fir,
         tenantId,
-        eventoId: pendente.id,
-        correlationId,
-      })
-      return { adottata: inviato, soste }
+        pendente,
+        soste,
+        dettaglio.stato_formulario ?? null,
+        correlationId
+      )
+      if (adottata) return { adottata, soste }
     }
+    if (!esame) return { soste }
 
+    const { pendente, ancoraInElaborazione } = esame
     if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_SOSTA_MS) {
       throw this.inVerifica(
         "L'ultima sosta tecnica inviata è ancora senza esito e l'ente non la mostra: potrebbe essere " +
           `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_SOSTA_MS)}.`
       )
     }
-    return { daConfermare: pendente, soste, ancoraInElaborazione }
+    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
+    return { daConfermare: pendente, soste, ancoraInElaborazione, illeggibili }
+  }
+
+  /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
+  private daRiconciliare(storico: EventoFirRentri[], corpo?: CorpoSosta) {
+    return tentativiDaRiconciliare(
+      storico,
+      OPERAZIONE_INVIO,
+      identitaSosta,
+      this.invioSenzaEsito(storico),
+      corpo ? sostaSha256(corpo) : null
+    )
+  }
+
+  /**
+   * E' la nostra l'unica sosta non firmata con lo stesso luogo e gli stessi istanti, o una firmata uguale
+   * (firmata fuori da WasteFlow): riga `ACCETTATA` «riconciliata» (e di firma, se gia' firmata).
+   */
+  private async adottaSePresente(
+    fir: FIR,
+    tenantId: string,
+    pendente: EventoFirRentri,
+    soste: SostaDellEnte[],
+    statoFormularioDopo: string | null,
+    correlationId?: string
+  ): Promise<CorpoSosta | null> {
+    const inviato = corpoDaPayload(pendente.payload)
+    if (!inviato) return null
+    const hash = sostaSha256(inviato)
+    // Al massimo una sosta non firmata alla volta (`FirmaSostaTecnica`): se l'ente ne mostra piu' d'una
+    // non si sa quale sia la nostra e non si adotta quella non firmata.
+    const nonFirmate = soste.filter(s => !s.firmata)
+    const daFirmare = nonFirmate.length === 1 && sostaSha256(nonFirmate[0].corpo) === hash
+    const firmata = !daFirmare && soste.some(s => s.firmata && sostaSha256(s.corpo) === hash)
+    if (!daFirmare && !firmata) return null
+
+    await this.registraEvento(
+      rigaDiRiconciliazione(
+        pendente,
+        'ACCETTATA',
+        `riconciliata: sosta tecnica trovata nel dettaglio del formulario, ${firmata ? 'firmata' : 'non firmata'}, con lo stesso luogo e gli stessi istanti`,
+        statoFormularioDopo
+      )
+    )
+    // Gia' firmata: anche la riga di firma, altrimenti risulterebbe ancora da firmare.
+    if (firmata) {
+      await this.registraEvento({
+        tenantId,
+        firId: fir.id,
+        operazione: OPERAZIONE_FIRMA,
+        payload: { transazioneIdSosta: pendente.transazioneId, sostaSha256: hash },
+        transazioneId: null,
+        esito: 'ACCETTATA',
+        dettaglioEnte: 'riconciliata: firmata fuori da WasteFlow',
+        statoFormularioDopo,
+        utenteId: null,
+      })
+    }
+    this.logger.info('Invio di sosta tecnica senza esito riconciliato: presente presso l’ente', {
+      firId: fir.id,
+      tenantId,
+      eventoId: pendente.id,
+      correlationId,
+    })
+    return inviato
   }
 
   /**
@@ -733,11 +783,11 @@ export class SostaTecnicaRentriUseCase {
   private verificaConferma(
     tenantId: string,
     comando: ComandoSostaTecnica,
+    corpo: CorpoSosta,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, soste = [] }: Riconciliazione
+    { daConfermare, ancoraInElaborazione, soste = [], illeggibili }: Riconciliazione
   ): string | null {
-    const aperto = this.invioSenzaEsito(storico)
-    if (aperto?.id !== daConfermare?.id) {
+    if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
         'Nel frattempo un altro invio della sosta tecnica ha cambiato la situazione: riprova fra qualche minuto.'
       )
@@ -755,6 +805,7 @@ export class SostaTecnicaRentriUseCase {
       tentativo: daConfermare,
       voci: soste.map(s => `${sostaSha256(s.corpo)}:${s.firmata ? 1 : 0}`),
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di sosta tecnica confermato dopo un invio senza esito', {
       firId: comando.firId,
@@ -1053,6 +1104,11 @@ function sostaSha256(corpo: CorpoSosta): string {
   return createHash('sha256')
     .update(JSON.stringify([corpo.luogo_stazionamento.trim(), sosp, ripr]), 'utf8')
     .digest('hex')
+}
+
+const identitaSosta: IdentitaInvio = payload => {
+  const corpo = corpoDaPayload(payload)
+  return corpo && sostaSha256(corpo)
 }
 
 /** La sosta in parole, per i messaggi. */

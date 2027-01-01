@@ -86,6 +86,23 @@ describe('RentriTrasbordoParzialeController', () => {
       })
     })
 
+    it('reinvioConfermato passa dal DTO (whitelist) allo use case', async () => {
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const corpo = await new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }).transform(
+        { ...dto(), reinvioConfermato: conferma },
+        { type: 'body', metatype: TrasbordoParzialeFirRentriDto }
+      )
+      await controller.dichiaraTrasbordoParziale('f', corpo, 'B', 'u1', REQ)
+      expect(useCase.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+    })
+
     it('consulente VIEWER nell azienda selezionata: 403 e nessun trasbordo', async () => {
       ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
       await expect(
@@ -102,6 +119,7 @@ describe('RentriTrasbordoParzialeController', () => {
       'TRASBORDO_PARZIALE_DA_FIRMARE',
       'TRASBORDO_PARZIALE_IN_VERIFICA',
       'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+      'TRASBORDO_PARZIALE_GIA_REGISTRATO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_DICHIARATO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',

@@ -5,8 +5,10 @@ import {
   confermaValida,
   dataOraItaliana,
   eRifiutoCerto,
+  esaminaTransazione,
   improntaPressoEnte,
   invioAperto,
+  tentativiSenzaEsito,
   oraDiRiprova,
 } from './reinvio-da-confermare'
 import { EventoFirRentri } from './eventi-fir-rentri.port'
@@ -15,6 +17,81 @@ const riga = (id: string, esito: EventoFirRentri['esito'], extra: Partial<Evento
   ({ id, esito, operazione: 'X', dettaglioEnte: null, ...extra }) as EventoFirRentri
 
 describe('reinvio da confermare', () => {
+  const id = (payload: unknown) => (payload as string) ?? null
+  const r = (
+    i: string,
+    esito: EventoFirRentri['esito'],
+    payload: string,
+    dopo?: string,
+    operazione = 'X'
+  ) =>
+    riga(i, esito, {
+      payload: payload as never,
+      operazione,
+      dettaglioEnte: dopo ? `nuovo invio confermato dopo il tentativo ${dopo}. x` : null,
+    })
+  const aperti = (...storico: EventoFirRentri[]) =>
+    tentativiSenzaEsito(storico, 'X', id).map(x => x.id)
+
+  it('un tentativo sostituito da altri dati resta senza esito', () => {
+    expect(aperti(r('b', 'ACCETTATA', 'B', 'a'), r('a', 'INCERTA', 'A'))).toEqual(['a'])
+    expect(aperti(r('b', 'INCERTA', 'B', 'a'), r('a', 'INCERTA', 'A'))).toEqual(['b', 'a'])
+  })
+
+  it('un esito certo con la stessa identita chiude', () => {
+    expect(aperti(r('b', 'ACCETTATA', 'A'), r('a', 'INCERTA', 'A'))).toEqual([])
+    expect(aperti(r('b', 'RIFIUTATA', 'A'), r('a', 'INCERTA', 'A'))).toEqual([])
+  })
+
+  it('un reinvio confermato e rifiutato lascia aperto quello che sostituiva', () => {
+    const storico = [
+      r('c', 'RIFIUTATA', 'A', 'b'),
+      r('b2', 'INCERTA', 'A', 'b'),
+      r('b', 'INCERTA', 'A'),
+    ]
+    expect(aperti(r('c', 'RIFIUTATA', 'A', 'b'), r('i', 'INVIATA', 'A', 'b'), storico[2])).toEqual([
+      'b',
+    ])
+  })
+
+  it('dopo un Reset o un RollbackFirma accettati non c e piu nulla', () => {
+    for (const operazione of ['Reset', 'RollbackFirma']) {
+      expect(
+        aperti(r('z', 'ACCETTATA', 'z', undefined, operazione), r('a', 'INCERTA', 'A'))
+      ).toEqual([])
+    }
+  })
+
+  const aperta = riga('a', 'INCERTA', { transazioneId: 'tr', createdAt: new Date() })
+  const esamina = (errore: unknown) =>
+    esaminaTransazione(
+      [aperta],
+      aperta,
+      async () => {
+        throw errore
+      },
+      async () => undefined
+    )
+
+  it.each([303, 400, 401, 403, 410])(
+    'lettura della transazione con %d definitivo: si passa al dettaglio',
+    async status => {
+      await expect(
+        esamina(new RentriApiError(status, undefined, undefined, false))
+      ).resolves.toEqual({ pendente: aperta, ancoraInElaborazione: false })
+    }
+  )
+
+  it.each([
+    ['503', new RentriApiError(503, undefined, undefined, true)],
+    ['423', new RentriApiError(423, undefined, undefined, true)],
+    ['429', new RentriApiError(429, undefined, undefined, true)],
+    ['408', new RentriApiError(408, undefined, undefined, false)],
+    ['rete', new Error('ECONNRESET')],
+  ])('lettura della transazione con errore transitorio %s: si propaga', async (_n, errore) => {
+    await expect(esamina(errore)).rejects.toBe(errore)
+  })
+
   it.each([400, 401, 403, 404, 413, 415, 422, 423, 429])('status %d = rifiuto certo', status => {
     expect(eRifiutoCerto(new RentriApiError(status, undefined, undefined, status >= 423))).toBe(
       true

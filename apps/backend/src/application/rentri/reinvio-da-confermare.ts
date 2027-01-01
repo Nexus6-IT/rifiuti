@@ -159,6 +159,70 @@ export function invioAperto(
   return null
 }
 
+/** Identita' dei dati di un invio, dal `payload` dello storico; `null` se non ricostruibile. */
+export type IdentitaInvio = (payload: unknown) => string | null
+
+/**
+ * I tentativi di `operazione` mai chiusi da un esito certo, uno per identita' dei dati (storico dal piu'
+ * recente), dall'ultimo Reset/RollbackFirma accettato. Comprende quelli sostituiti da un invio di altri dati:
+ * possono ancora comparire presso l'ente, e ripeterli puo' duplicarli.
+ */
+export function tentativiSenzaEsito(
+  storico: readonly EventoFirRentri[],
+  operazione: string,
+  identita: IdentitaInvio
+): EventoFirRentri[] {
+  const decise = new Set<string>()
+  // Reinvio confermato e poi rifiutato: per quell'identita' decide la riga che sostituiva.
+  const attese = new Map<string, string>()
+  const aperti: EventoFirRentri[] = []
+  for (const riga of storico) {
+    if (
+      riga.esito === 'ACCETTATA' &&
+      (riga.operazione === 'Reset' || riga.operazione === 'RollbackFirma')
+    ) {
+      break
+    }
+    if (riga.operazione !== operazione) continue
+    const id = identita(riga.payload)
+    if (id === null || decise.has(id)) continue
+    const attesa = attese.get(id)
+    if (attesa !== undefined && attesa !== riga.id) continue
+    if (riga.esito === 'RIFIUTATA') {
+      const sostituito = storico.find(r => r.id === tentativoSostituito(riga))
+      if (sostituito && identita(sostituito.payload) === id) {
+        attese.set(id, sostituito.id)
+        continue
+      }
+    }
+    decise.add(id)
+    if (riga.esito === 'INVIATA' || riga.esito === 'INCERTA') aperti.push(riga)
+  }
+  return aperti
+}
+
+/**
+ * Che cosa riconciliare prima di un invio o di una firma. `soggetto`: il tentativo con gli stessi dati che si
+ * stanno per inviare (`stessa`), altrimenti l'ultimo aperto; e' quello su cui valgono finestra e domanda.
+ * `altri`: i restanti senza esito, da riconoscere se l'ente li mostra.
+ */
+export function tentativiDaRiconciliare(
+  storico: readonly EventoFirRentri[],
+  operazione: string,
+  identita: IdentitaInvio,
+  ultimoAperto: EventoFirRentri | null,
+  stessa: string | null = null
+): { soggetto: EventoFirRentri | null; altri: EventoFirRentri[] } {
+  const aperti = tentativiSenzaEsito(storico, operazione, identita)
+  const stesso = stessa === null ? undefined : aperti.find(r => identita(r.payload) === stessa)
+  const soggetto = stesso ?? ultimoAperto
+  const idSoggetto = soggetto && identita(soggetto.payload)
+  return {
+    soggetto,
+    altri: aperti.filter(r => r.id !== soggetto?.id && identita(r.payload) !== idSoggetto),
+  }
+}
+
 /** La riga che chiude (o adotta) un invio rimasto senza esito, con i suoi dati. */
 export function rigaDiRiconciliazione(
   pendente: EventoFirRentri,
@@ -182,9 +246,28 @@ export function rigaDiRiconciliazione(
   }
 }
 
+/** Rifiuto che la lettura dello stato puo' superare da sola: si ripete. */
+const STATUS_LETTURA_TRANSITORIA: ReadonlySet<number> = new Set([408, 423, 429])
+
+/**
+ * La transazione non si potra' leggere neanche riprovando (3xx anomalo o 4xx definitivo su `/status`): non dice
+ * nulla, e bloccare qui sarebbe senza uscita. Non e' MAI un rifiuto dell'operazione.
+ */
+function eLetturaImpossibile(errore: unknown): boolean {
+  const { status, retryable } = (errore ?? {}) as { status?: unknown; retryable?: unknown }
+  return (
+    typeof status === 'number' &&
+    status >= 300 &&
+    status < 500 &&
+    retryable !== true &&
+    !STATUS_LETTURA_TRANSITORIA.has(status)
+  )
+}
+
 /**
  * Primo passo della riconciliazione, uguale per tutte le operazioni: la transazione del tentativo aperto.
- * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva.
+ * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva. Un
+ * errore transitorio di lettura si propaga; uno definitivo manda al dettaglio (v. {@link eLetturaImpossibile}).
  * Altrimenti il tentativo da cercare nel dettaglio dell'ente; `null`: nessuno.
  */
 export async function esaminaTransazione(
@@ -198,10 +281,13 @@ export async function esaminaTransazione(
   let pendente = aperto
   while (pendente) {
     if (!pendente.transazioneId) return { pendente, ancoraInElaborazione: false }
-    const esito = classificaTransazione(
-      await leggiStato(pendente.transazioneId),
-      pendente.createdAt
-    )
+    let esito: EsitoTransazioneNota
+    try {
+      esito = classificaTransazione(await leggiStato(pendente.transazioneId), pendente.createdAt)
+    } catch (errore) {
+      if (!eLetturaImpossibile(errore)) throw errore
+      esito = 'DA_VERIFICARE'
+    }
     if (esito === 'IN_ELABORAZIONE') return esito
     if (esito !== 'RIFIUTATA') {
       return { pendente, ancoraInElaborazione: esito === 'ANCORA_IN_ELABORAZIONE' }
@@ -220,16 +306,39 @@ export async function esaminaTransazione(
   return null
 }
 
+/** Quante voci dell'elenco dell'ente sono andate perse nella lettura. */
+export function vociIlleggibili(dati: unknown, lette: number): number {
+  return Array.isArray(dati) ? dati.length - lette : 0
+}
+
+/** In coda al messaggio «ancora in elaborazione»: da quando la persona potra' decidere. */
+export function quandoSiPotraDecidere(tentativo: EventoFirRentri): string {
+  const fine = tentativo.createdAt.getTime() + ATTESA_MASSIMA_ELABORAZIONE_MS
+  return (
+    ` Se resta così, dal ${dataOraItaliana(new Date(Math.ceil(fine / 60_000) * 60_000))} ` +
+    'potrai confermare un nuovo invio.'
+  )
+}
+
 /** Senza una conferma valida per quel tentativo e quell'elenco solleva la domanda; restituisce il tentativo. */
 export function esigiConferma(
   domanda: Omit<Parameters<typeof domandaDiReinvio>[0], 'pressoEnte'> & {
     voci: readonly string[]
     conferma: ConfermaReinvio | undefined
+    /** Voci del dettaglio dell'ente che non si e' riusciti a leggere: la nostra potrebbe essere fra quelle. */
+    illeggibili?: number
   }
 ): string {
-  const { voci, conferma, ...resto } = domanda
-  const pressoEnte = improntaPressoEnte(voci)
+  const { voci, conferma, illeggibili = 0, ...resto } = domanda
+  const pressoEnte = improntaPressoEnte(
+    illeggibili > 0 ? [...voci, `illeggibili:${illeggibili}`] : voci
+  )
   if (!confermaValida(conferma, resto.tentativo.id, pressoEnte)) {
+    if (illeggibili > 0) {
+      resto.oraPressoEnte =
+        `ora l'ente mostra ${illeggibili === 1 ? 'una voce' : `${illeggibili} voci`} che WasteFlow non riesce a ` +
+        'leggere: potrebbe essere fra quelle.'
+    }
     throw domandaDiReinvio({ ...resto, pressoEnte })
   }
   return resto.tentativo.id

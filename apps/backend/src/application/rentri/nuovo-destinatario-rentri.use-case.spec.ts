@@ -700,6 +700,23 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toHaveLength(1)
     })
 
+    it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+      const a = await conInvioPerso([])
+      const { conferma } = (await domanda(a)).metadata
+      a.client.inviaNuovoDestinatario.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: { rule: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO' },
+        }
+      )
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'NuovoDestinatario' }] })
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
+    })
+
     it('«Verifica con l ente» e poi invio: la domanda', async () => {
       const a = await conInvioPerso([])
       await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
@@ -725,6 +742,70 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
         metadata: expect.objectContaining({ rule }),
       })
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {
+      const a = await conInvioPerso([], { transazioneId: 'tr-403' })
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'NuovoDestinatario',
+        payload: { ...CORPO, codice_fiscale: '09876543210' },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[1].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+    }
+
+    it('A incerto, B confermato e accettato, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = await conInvioPerso([])
+      await sostituisciConB(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(a.eventi.righe[1].id)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('A sostituito compare presso l ente (non ultimo) dopo B: riconosciuto nostro, uno snapshot', async () => {
+      const presso: unknown[] = []
+      const a = await conInvioPerso(presso)
+      await sostituisciConB(a)
+      presso.push(nostraVoce, altraVoce)
+      await a.destinatari.aggiungi(TENANT, FIR_ID, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'B',
+        codiceFiscale: '09876543210',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'evento-b',
+      })
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'PRESENTE',
+      })
+      expect(a.destinatari.righe).toHaveLength(2)
+    })
+
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = await conInvioPerso([{ destinatario: {} }])
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
       expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
     })
 

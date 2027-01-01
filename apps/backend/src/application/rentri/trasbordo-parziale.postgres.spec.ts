@@ -191,6 +191,8 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
       postRifiutata?: boolean
       eventi?: IEventiFirRentriRepository
       azioni?: () => Promise<void>
+      /** Chiamata mentre si costruisce il corpo: storico e dettaglio dell'ente sono gia' letti. */
+      corpo?: () => Promise<void>
     } = {}
   ) {
     let numeriFiglio = 0
@@ -268,7 +270,12 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
           sessioni,
           { moduliAttivi: jest.fn().mockResolvedValue(['fir', 'rentri']) } as any,
           app,
-          { findById: jest.fn().mockResolvedValue(anagrafica) } as any,
+          {
+            findById: jest.fn().mockImplementation(async () => {
+              await opzioni.corpo?.()
+              return anagrafica
+            }),
+          } as any,
           trasbordi,
           creaFiglio as any,
           emetti,
@@ -357,31 +364,20 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
       where: { firId: origine.id },
       data: { createdAt: new Date(Date.now() - 3600_000) },
     })
-    // Barriera sulle chiamate a /azioni dei due confermati: si passa quando tutti e due sono arrivati.
+    // Barriera mentre si costruisce il corpo: tutti e due hanno gia' letto lo storico «visto», nessuno ha ancora
+    // scritto, quindi a fermare il secondo e' solo il compare-and-set.
     let attesa: (() => void)[] | null = null
-    const h = useCase({
-      eventi,
-      azioni: async () => {
-        if (attesa && attesa.length < 2) {
-          await new Promise<void>(libera => {
-            attesa!.push(libera)
-            if (attesa!.length === 2) attesa!.forEach(l => l())
-          })
-        }
-      },
-    })
+    const barriera = async () => {
+      if (attesa && attesa.length < 2) {
+        await new Promise<void>(libera => {
+          attesa!.push(libera)
+          if (attesa!.length === 2) attesa!.forEach(l => l())
+        })
+      }
+    }
+    const h = useCase({ eventi, corpo: barriera })
     // Sessioni separate (`build` le condivide): come due processi dopo la scadenza della prenotazione.
-    const altro = useCase({
-      eventi,
-      azioni: async () => {
-        if (attesa && attesa.length < 2) {
-          await new Promise<void>(libera => {
-            attesa!.push(libera)
-            if (attesa!.length === 2) attesa!.forEach(l => l())
-          })
-        }
-      },
-    })
+    const altro = useCase({ eventi, corpo: barriera })
     const riprendi = (x: ReturnType<typeof useCase>, extra: Record<string, unknown> = {}) =>
       nelTenant(() =>
         x.build().riprendi({
