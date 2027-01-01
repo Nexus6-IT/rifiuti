@@ -28,6 +28,9 @@ import { EventoCampoDto, FotoCampoDto, GiroQueryDto, RicevutaCampoDto } from './
 import { FotoCampoInterceptor, type FotoMulter } from './foto-campo-upload'
 import { comeHttpCampo } from './errori-http'
 
+/** L'app di oggi manda sempre `X-Tenant-ID` con cio' che invia dalla coda. */
+const invioDa = (req: any) => ({ appDaAggiornare: !req.headers?.['x-tenant-id'] })
+
 /**
  * App campo (P1): rotte `/campo/*` dell'autista. Sono le uniche, con logout e profilo, che un
  * utente `AUTISTA` puo' usare (`@ConsentitoAutista`); a un utente d'ufficio rispondono 403, perche'
@@ -78,7 +81,7 @@ export class CampoController {
       })
     }
     const tenantId = requireRequestTenantId(req)
-    return comeHttpCampo(() => this.eventi.registra(tenantId, req.user.id, dto))
+    return comeHttpCampo(() => this.eventi.registra(tenantId, req.user.id, dto), invioDa(req))
   }
 
   /** L'app chiede se mostrare l'invio al cliente (spento per default). */
@@ -137,7 +140,7 @@ export class CampoController {
       })
     }
     const tenantId = requireRequestTenantId(req)
-    return comeHttpCampo(() => this.ricevute.registra(tenantId, req.user.id, dto))
+    return comeHttpCampo(() => this.ricevute.registra(tenantId, req.user.id, dto), invioDa(req))
   }
 
   /**
@@ -170,12 +173,14 @@ export class CampoController {
       })
     }
     const tenantId = requireRequestTenantId(req)
-    return comeHttpCampo(() =>
-      this.foto.registra(tenantId, req.user.id, eventoId.toLowerCase(), {
-        id: dto.id,
-        sha256: dto.sha256,
-        contenuto: file?.buffer,
-      })
+    return comeHttpCampo(
+      () =>
+        this.foto.registra(tenantId, req.user.id, eventoId.toLowerCase(), {
+          id: dto.id,
+          sha256: dto.sha256,
+          contenuto: file?.buffer,
+        }),
+      invioDa(req)
     )
   }
 }
