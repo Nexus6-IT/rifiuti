@@ -3758,9 +3758,17 @@ export class FirDetailComponent implements OnInit {
   confermaAnnotazione(): void {
     const fir = this.fir()
     if (!fir || !this.annotazioneValida() || this.annotazioneInCorso()) return
+    this.inviaAnnotazione(fir.id, this.annotazioneTesto)
+  }
+
+  private inviaAnnotazione(firId: string, testo: string, conferma?: ConfermaReinvio): void {
+    if (this.annotazioneInCorso()) return
     this.annotazioneInCorso.set(true)
     this.annotazioneErrore.set(null)
-    this.rentriFirLifecycleService.aggiungiAnnotazione(fir.id, this.annotazioneTesto).subscribe({
+    const richiesta = conferma
+      ? this.rentriFirLifecycleService.aggiungiAnnotazione(firId, testo, conferma)
+      : this.rentriFirLifecycleService.aggiungiAnnotazione(firId, testo)
+    richiesta.subscribe({
       next: esito => {
         this.annotazioneInCorso.set(false)
         this.annotazioneDialogVisible.set(false)
@@ -3782,6 +3790,7 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.annotazioneInCorso.set(false)
+        if (this.chiediConfermaReinvio(err, c => this.inviaAnnotazione(firId, testo, c))) return
         if (this.codiceErrore(err) === 'ANNOTAZIONE_ESITO_INCERTO') {
           // Esito ignoto: niente secondo invio a caldo. Si chiude il dialog e si ricarica; un nuovo tentativo
           // controlla prima con l'ente se l'annotazione e' gia' registrata.

@@ -481,8 +481,15 @@ export class RentriFirLifecycleService {
    * «Aggiungi un'annotazione» (FIR in viaggio, P4): il testo si firma subito con la firma remota. Il codice
    * fiscale del soggetto e' sempre quello dell'azienda selezionata (lo mette il backend).
    */
-  aggiungiAnnotazione(firId: string, testo: string): Observable<EsitoAnnotazione> {
-    return this.http.post<EsitoAnnotazione>(`${this.API_URL}/${firId}/annotazione`, { testo })
+  aggiungiAnnotazione(
+    firId: string,
+    testo: string,
+    reinvioConfermato?: ConfermaReinvio
+  ): Observable<EsitoAnnotazione> {
+    return this.http.post<EsitoAnnotazione>(`${this.API_URL}/${firId}/annotazione`, {
+      testo,
+      reinvioConfermato,
+    })
   }
 
   /** «Firma l'annotazione»: ripresa della firma di un'annotazione gia' registrata presso l'ente. */

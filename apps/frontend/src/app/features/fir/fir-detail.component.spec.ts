@@ -5476,6 +5476,21 @@ describe('FirDetailComponent', () => {
 
     const casi = [
       {
+        nome: 'annotazione',
+        metodo: 'aggiungiAnnotazione' as const,
+        codice: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+        dialog: 'annotazioneDialogVisible',
+        campo: 'annotazioneTesto',
+        prepara: () => {
+          component.apriDialogAnnotazione()
+          component['annotazioneTesto'] = 'Carico pesato due volte'
+        },
+        cambia: () => (component['annotazioneTesto'] = 'altro testo'),
+        invia: () => component.confermaAnnotazione(),
+        primoInvio: (): unknown[] => ['fir-1', 'Carico pesato due volte'],
+        conConferma: (c: object): unknown[] => ['fir-1', 'Carico pesato due volte', c],
+      },
+      {
         nome: 'sosta tecnica',
         metodo: 'dichiaraSostaTecnica' as const,
         codice: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
