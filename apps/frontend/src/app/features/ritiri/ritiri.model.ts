@@ -150,7 +150,10 @@ export interface EsitoGenerazioneRiga {
   ritiroId: string
   esito: EsitoGenerazione
   firId?: string
-  /** RITIRO_NON_PROGRAMMATO, CER_NON_VALIDO, SEDE_NON_VALIDA, ANAGRAFICA_MANCANTE, ERRORE_INTERNO */
+  /**
+   * RITIRO_NON_TROVATO, RITIRO_NON_PROGRAMMATO, CER_NON_VALIDO, SEDE_NON_VALIDA,
+   * ANAGRAFICA_MANCANTE, LIMITE_FIR_RAGGIUNTO, OPERAZIONE_CONCORRENTE, ERRORE_INTERNO
+   */
   codice?: string
   messaggio?: string
 }
@@ -193,6 +196,8 @@ export const MESSAGGI_CODICE_ESITO: Readonly<Record<string, string>> = {
   CER_NON_VALIDO: 'Il codice CER non è valido per un formulario.',
   SEDE_NON_VALIDA: 'Una delle sedi non appartiene alla ditta indicata.',
   ANAGRAFICA_MANCANTE: 'Manca un produttore, un trasportatore o un destinatario.',
+  LIMITE_FIR_RAGGIUNTO: 'Limite mensile FIR raggiunto.',
+  OPERAZIONE_CONCORRENTE: 'Un’altra creazione di FIR era in corso: riprovare.',
   ERRORE_INTERNO: 'Errore interno: riprovare più tardi.',
 }
 
