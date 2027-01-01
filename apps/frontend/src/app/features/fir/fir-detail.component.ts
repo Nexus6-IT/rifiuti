@@ -1,4 +1,12 @@
-import { Component, OnInit, computed, inject, signal, WritableSignal } from '@angular/core'
+import {
+  Component,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  WritableSignal,
+  ElementRef,
+} from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterModule } from '@angular/router'
@@ -2790,6 +2798,7 @@ export class FirDetailComponent implements OnInit {
   /** Moduli attivi: le chiamate RENTRI partono solo con il modulo `rentri` (altrimenti 403). */
   protected readonly ff = inject(FeatureFlagsService)
   private readonly confirmationService = inject(ConfirmationService)
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly messageService = inject(MessageService)
   private readonly modelliStampa = inject(ModelliStampaService)
 
@@ -4240,6 +4249,18 @@ export class FirDetailComponent implements OnInit {
     return (err as { error?: { error?: string } })?.error?.error
   }
 
+  /** Chiusa la domanda il focus finirebbe su `body`, fuori dal dialog modale ancora aperto. */
+  private riportaFocusNelDialog(): void {
+    // Dopo il giro corrente: la domanda si sta ancora chiudendo.
+    setTimeout(() =>
+      this.host.nativeElement
+        .querySelector<HTMLElement>(
+          '.p-dialog:not(.p-confirm-dialog) .p-dialog-content :is(textarea, input, [tabindex="0"])'
+        )
+        ?.focus()
+    )
+  }
+
   /** La domanda sul reinvio e' aperta sopra un dialog. */
   private readonly confermaReinvioAperta = signal(false)
 
@@ -4286,7 +4307,10 @@ export class FirDetailComponent implements OnInit {
         ripeti(conferma)
       },
       // Anche Esc e la X della domanda passano di qui.
-      reject: () => this.confermaReinvioAperta.set(false),
+      reject: () => {
+        this.confermaReinvioAperta.set(false)
+        this.riportaFocusNelDialog()
+      },
     })
     return true
   }

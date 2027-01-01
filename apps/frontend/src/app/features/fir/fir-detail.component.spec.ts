@@ -5677,6 +5677,26 @@ describe('FirDetailComponent', () => {
       expect(testo.children.length).toBe(0)
     })
 
+    for (const caso of casi.filter(c => c.dialog)) {
+      it(`${caso.nome}: dopo «Non inviare» il focus torna nel dialog`, async () => {
+        await apriDomanda(caso)
+        const rifiuta = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+            '.p-confirm-dialog button'
+          )
+        ).find(b => b.textContent?.trim() === 'Non inviare')!
+
+        rifiuta.click()
+        await assesta()
+
+        expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+        expect(rentriFirLifecycleService[caso.metodo]).toHaveBeenCalledTimes(1)
+        expect(
+          nelDom('.p-dialog:not(.p-confirm-dialog)')!.contains(document.activeElement)
+        ).toBeTrue()
+      })
+    }
+
     for (const caso of casi) {
       describe(caso.nome, () => {
         const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
