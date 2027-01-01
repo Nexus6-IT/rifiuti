@@ -18,6 +18,21 @@ import {
   RentriApiError,
   RispostaRentriInattesaError,
 } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
+import {
+  ConfermaReinvio,
+  classificaTransazione,
+  confermaValida,
+  conTraccia,
+  dataOraItaliana,
+  domandaDiReinvio,
+  eRifiutoCerto,
+  improntaPressoEnte,
+  invioAperto,
+  motivoNonPartita,
+  oraDiRiprova,
+  tentativoSostituito,
+} from './reinvio-da-confermare'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
@@ -82,6 +97,8 @@ export interface ComandoSostaTecnica {
   /** ISO 8601 con fuso orario esplicito (`Z` o `±hh:mm`): all'ente parte sempre in UTC. */
   dataOraSospensione: string
   dataOraRipresa: string
+  /** La risposta alla domanda `SOSTA_TECNICA_REINVIO_DA_CONFERMARE`: il `details.conferma` ricevuto, com'e'. */
+  reinvioConfermato?: ConfermaReinvio
   utenteId?: string
   correlationId?: string
   /** Solo per i test: v. `ComandoCompletaOperazioneConFirma.attesaMassimaMs`. */
@@ -134,6 +151,18 @@ interface CorpoSosta {
   data_ora_ripresa: string
 }
 
+/** Che cosa resta dopo la riconciliazione di un invio senza esito. */
+interface Riconciliazione {
+  /** La sosta rimasta senza esito che l'ente mostra: adottata, questa richiesta non invia. */
+  adottata?: CorpoSosta
+  /** L'invio che l'ente non mostra oltre la finestra: resta aperto, si ripete solo con conferma. */
+  daConfermare?: EventoFirRentri
+  /** La sua transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  /** Le soste del dettaglio letto. */
+  soste?: SostaDellEnte[]
+}
+
 /**
  * Sosta tecnica di un FIR digitale in viaggio (FIR in viaggio, P5): il trasportatore che ha in carico il
  * rifiuto dichiara dove e quando il mezzo si e' fermato (luogo, sospensione, ripresa) e firma la dichiarazione
@@ -157,10 +186,12 @@ interface CorpoSosta {
  * {@link firma}).
  *
  * **Ciclo di vita dell'invio nello storico** (`operazione = 'SostaTecnica'`, solo inserimenti): `INVIATA` prima
- * del POST, poi `ACCETTATA`, `RIFIUTATA` o `INCERTA`. Un invio rimasto `INVIATA`/`INCERTA` si riconcilia
- * ({@link riconciliaInvioSenzaEsito}) leggendo `dati_soste_tecniche` dal dettaglio del formulario: trovata non
- * firmata e uguale (luogo e istanti) = `ACCETTATA` «riconciliata»; non trovata fuori finestra = `RIFIUTATA`;
- * dentro la finestra (o transazione ancora in elaborazione) = 409 `SOSTA_TECNICA_IN_VERIFICA`.
+ * del POST, poi `ACCETTATA`, `RIFIUTATA` (solo per un rifiuto certo) o `INCERTA`. Un invio rimasto
+ * `INVIATA`/`INCERTA` si riconcilia ({@link riconciliaInvioSenzaEsito}) leggendo `dati_soste_tecniche` dal
+ * dettaglio: sosta trovata (stessi luogo e istanti) = `ACCETTATA` «riconciliata» e non si reinvia; assente
+ * entro la finestra (o transazione in elaborazione da meno di 24 ore) = 409 `SOSTA_TECNICA_IN_VERIFICA`;
+ * assente oltre la finestra = l'invio resta aperto e si ripete solo con conferma (`SOSTA_TECNICA_REINVIO_DA_CONFERMARE`).
+ * Due soste con stesso luogo e stessi istanti non si distinguono: sono la stessa sosta.
  */
 @Injectable()
 export class SostaTecnicaRentriUseCase {
@@ -191,8 +222,8 @@ export class SostaTecnicaRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let statoDopo: StatoFormulario | null
     try {
-      await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
-      statoDopo = await this.scrivi(fir, corpo, comando)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
+      statoDopo = await this.scrivi(fir, corpo, comando, riconciliazione)
     } finally {
       await this.rilascia(prenotazione)
     }
@@ -235,10 +266,15 @@ export class SostaTecnicaRentriUseCase {
   private async scrivi(
     fir: FIR,
     corpo: CorpoSosta,
-    comando: ComandoSostaTecnica
+    comando: ComandoSostaTecnica,
+    riconciliazione: Riconciliazione
   ): Promise<StatoFormulario | null> {
     const { firId, tenantId, utenteId, correlationId } = comando
     const numeroFir = fir.rentriNumeroFir as string
+    // Riletto dopo la riconciliazione e prima di /azioni: se da qui al POST qualcun altro invia, il
+    // compare-and-set di `registraInvio` ferma questa richiesta.
+    const storico = await this.eventi.elenca(tenantId, firId)
+    const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
 
     const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
@@ -259,6 +295,8 @@ export class SostaTecnicaRentriUseCase {
           'non è tua e non puoi firmarla da qui. Dichiara la tua quando sarà conclusa.'
       )
     }
+    if (riconciliazione.adottata) throw this.giaRegistrata(riconciliazione.adottata)
+    await this.verificaNonGiaAccettata(fir, tenantId, corpo, storico)
     if (!proposte.has(OPERAZIONE_INVIO)) {
       throw DomainException.businessRuleViolation(
         'OPERAZIONE_NON_DISPONIBILE',
@@ -266,27 +304,39 @@ export class SostaTecnicaRentriUseCase {
       )
     }
 
+    const confermato = this.verificaConferma(tenantId, comando, storico, riconciliazione)
+
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte.
-    await this.eventi.registra({
-      tenantId,
-      firId,
-      operazione: OPERAZIONE_INVIO,
-      payload: corpo,
-      transazioneId: null,
-      esito: 'INVIATA',
-      dettaglioEnte: "in invio all'ente",
-      statoFormularioDopo: null,
-      utenteId: utenteId ?? null,
-    })
+    const inviata = await this.eventi.registraInvio(
+      {
+        tenantId,
+        firId,
+        operazione: OPERAZIONE_INVIO,
+        payload: corpo,
+        transazioneId: null,
+        esito: 'INVIATA',
+        dettaglioEnte: conTraccia(confermato, "in invio all'ente"),
+        statoFormularioDopo: null,
+        utenteId: utenteId ?? null,
+      },
+      ultimo?.id ?? null
+    )
+    if (!inviata) {
+      throw DomainException.businessRuleViolation(
+        'SESSIONE_FIRMA_IN_CORSO',
+        'Un’altra sosta tecnica su questo formulario è partita nel frattempo: nessuna operazione è stata inviata, attendi qualche secondo e controlla lo storico.'
+      )
+    }
     let esito: EsitoFormulario
     try {
       esito = await this.rentriApiClient.inviaSostaTecnica(tenantId, numeroFir, corpo)
     } catch (errore) {
-      const rifiutoDellEnte =
-        (errore instanceof RentriApiError && !errore.retryable) ||
-        errore instanceof RispostaRentriInattesaError
-      if (rifiutoDellEnte) {
-        const dettaglio = [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+      if (eRifiutoCerto(errore)) {
+        const dellEnte =
+          errore instanceof RentriApiError || errore instanceof RispostaRentriInattesaError
+        const dettaglio = dellEnte
+          ? [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+          : motivoNonPartita(errore)
         await this.registraEvento({
           tenantId,
           firId,
@@ -294,10 +344,20 @@ export class SostaTecnicaRentriUseCase {
           payload: corpo,
           transazioneId: null,
           esito: 'RIFIUTATA',
-          dettaglioEnte: `${errore.status} ${dettaglio}`.trim(),
+          dettaglioEnte: conTraccia(
+            confermato,
+            dellEnte ? `${errore.status} ${dettaglio}`.trim() : dettaglio
+          ),
           statoFormularioDopo: null,
           utenteId: utenteId ?? null,
         })
+        if (eRichiestaNonPartita(errore)) {
+          if (errore instanceof DomainException) throw errore
+          throw DomainException.businessRuleViolation(
+            'SOSTA_TECNICA_RENTRI_RIFIUTATA',
+            `La sosta tecnica del formulario ${numeroFir}: ${motivoNonPartita(errore)}`
+          )
+        }
         throw this.rifiutata(numeroFir, dettaglio)
       }
       // Rete, timeout o resilienza esaurita: non si sa se l'ente abbia registrato. Se la transazione e' nota la
@@ -310,7 +370,10 @@ export class SostaTecnicaRentriUseCase {
         transazioneId:
           errore instanceof TrasmissioneRentriIncertaError ? (errore.transazioneId ?? null) : null,
         esito: 'INCERTA',
-        dettaglioEnte: errore instanceof Error ? errore.message : String(errore),
+        dettaglioEnte: conTraccia(
+          confermato,
+          errore instanceof Error ? errore.message : String(errore)
+        ),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -345,7 +408,7 @@ export class SostaTecnicaRentriUseCase {
         payload: corpo,
         transazioneId: esito.transazioneId ?? null,
         esito: 'RIFIUTATA',
-        dettaglioEnte: JSON.stringify(esito.validazione),
+        dettaglioEnte: conTraccia(confermato, JSON.stringify(esito.validazione)),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -564,106 +627,200 @@ export class SostaTecnicaRentriUseCase {
     }
   }
 
-  /** Il nostro ultimo invio rimasto senza esito: la riga `SostaTecnica` piu' recente se e' `INVIATA` o `INCERTA`. */
-  private async invioSenzaEsito(tenantId: string, firId: string): Promise<EventoFirRentri | null> {
-    const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
-    for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
-      if (e.operazione === OPERAZIONE_INVIO) {
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA' ? e : null
-      }
-    }
-    return null
+  /** Il nostro invio rimasto senza esito (storico dal piu' recente). */
+  private invioSenzaEsito(storico: EventoFirRentri[]): EventoFirRentri | null {
+    return invioAperto(
+      storico,
+      OPERAZIONE_INVIO,
+      e => e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA'
+    )
   }
 
   /**
-   * Risolve un invio senza esito leggendo `dati_soste_tecniche` dal dettaglio. E' propria la sosta NON firmata,
-   * unica non firmata, con lo stesso luogo e gli stessi istanti: `ACCETTATA` «riconciliata». Se non c'e' e la
-   * finestra e' passata: `RIFIUTATA` «non risulta presso l'ente». Dentro la finestra (o con la transazione
-   * ancora in elaborazione): 409 `SOSTA_TECNICA_IN_VERIFICA`, nessuna scrittura. Un errore di lettura si propaga.
+   * Risolve un invio senza esito: transazione (se nota), poi `dati_soste_tecniche` del dettaglio. E' la nostra
+   * l'unica sosta non firmata con lo stesso luogo e gli stessi istanti, o una firmata uguale (firmata fuori da
+   * WasteFlow): `ACCETTATA` «riconciliata». Assente entro la finestra: 409, nessuna scrittura. Assente oltre:
+   * nessuna scrittura, l'invio resta aperto. `RIFIUTATA` solo se la transazione si e' conclusa con errore.
+   * Un errore di lettura si propaga.
    */
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
     correlationId?: string
-  ): Promise<void> {
-    const pendente = await this.invioSenzaEsito(tenantId, fir.id)
-    if (!pendente) return
-
-    const inviato = corpoDaPayload(pendente.payload)
-
-    let statoTransazioneNoto = false
-    if (pendente.transazioneId) {
-      const transazione = await this.rentriApiClient.leggiStatoTransazione(
+  ): Promise<Riconciliazione> {
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    let pendente = this.invioSenzaEsito(storico)
+    while (pendente) {
+      const sostituito = tentativoSostituito(pendente)
+      const base = {
         tenantId,
-        pendente.transazioneId
+        firId: fir.id,
+        operazione: OPERAZIONE_INVIO,
+        payload: pendente.payload,
+        transazioneId: pendente.transazioneId,
+        utenteId: pendente.utenteId,
+      }
+      let ancoraInElaborazione = false
+      if (pendente.transazioneId) {
+        const transazione = classificaTransazione(
+          await this.rentriApiClient.leggiStatoTransazione(tenantId, pendente.transazioneId),
+          pendente.createdAt
+        )
+        ancoraInElaborazione = transazione === 'ANCORA_IN_ELABORAZIONE'
+        if (transazione === 'IN_ELABORAZIONE') {
+          throw this.inVerifica(
+            "L'ultima sosta tecnica inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+          )
+        }
+        if (transazione === 'RIFIUTATA') {
+          await this.registraEvento({
+            ...base,
+            esito: 'RIFIUTATA',
+            dettaglioEnte: conTraccia(
+              sostituito,
+              "riconciliata: l'ente ha concluso la transazione con errore"
+            ),
+            statoFormularioDopo: null,
+          })
+          // Se sostituiva un invio anch'esso senza esito, resta quello da chiarire.
+          pendente = storico.find(e => e.id === sostituito) ?? null
+          continue
+        }
+      }
+
+      const dettaglio = await this.rentriApiClient.leggiFormulario(
+        tenantId,
+        fir.rentriNumeroFir as string
       )
-      if (transazione.stato === 'IN_ELABORAZIONE') {
+      const soste = sosteDelDettaglio(dettaglio.dati_soste_tecniche)
+      const inviato = corpoDaPayload(pendente.payload)
+      const hash = inviato && sostaSha256(inviato)
+      // Al massimo una sosta non firmata alla volta (`FirmaSostaTecnica`): se l'ente ne mostra piu' d'una
+      // non si sa quale sia la nostra e non si adotta quella non firmata.
+      const nonFirmate = soste.filter(s => !s.firmata)
+      const daFirmare = nonFirmate.length === 1 && sostaSha256(nonFirmate[0].corpo) === hash
+      const firmata = !daFirmare && soste.some(s => s.firmata && sostaSha256(s.corpo) === hash)
+
+      if (inviato && hash && (daFirmare || firmata)) {
+        const statoFormularioDopo = dettaglio.stato_formulario ?? null
+        await this.registraEvento({
+          ...base,
+          esito: 'ACCETTATA',
+          dettaglioEnte: `riconciliata: sosta tecnica trovata nel dettaglio del formulario, ${firmata ? 'firmata' : 'non firmata'}, con lo stesso luogo e gli stessi istanti`,
+          statoFormularioDopo,
+        })
+        // Gia' firmata: anche la riga di firma, altrimenti risulterebbe ancora da firmare.
+        if (firmata) {
+          await this.registraEvento({
+            tenantId,
+            firId: fir.id,
+            operazione: OPERAZIONE_FIRMA,
+            payload: { transazioneIdSosta: pendente.transazioneId, sostaSha256: hash },
+            transazioneId: null,
+            esito: 'ACCETTATA',
+            dettaglioEnte: 'riconciliata: firmata fuori da WasteFlow',
+            statoFormularioDopo,
+            utenteId: null,
+          })
+        }
+        this.logger.info(
+          'Invio di sosta tecnica senza esito riconciliato: presente presso l’ente',
+          {
+            firId: fir.id,
+            tenantId,
+            eventoId: pendente.id,
+            correlationId,
+          }
+        )
+        return { adottata: inviato, soste }
+      }
+
+      if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_SOSTA_MS) {
         throw this.inVerifica(
-          "L'ultima sosta tecnica inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+          "L'ultima sosta tecnica inviata è ancora senza esito e l'ente non la mostra: potrebbe essere " +
+            `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_SOSTA_MS)}.`
         )
       }
-      statoTransazioneNoto = true
+      return { daConfermare: pendente, soste, ancoraInElaborazione }
     }
+    return {}
+  }
 
+  /**
+   * La stessa sosta (luogo e istanti) gia' accettata e ancora presso l'ente non si ripete: e' il secondo «Invia»
+   * dopo una riconciliazione. Se l'ente non la mostra piu' (reset dal portale) si invia.
+   */
+  private async verificaNonGiaAccettata(
+    fir: FIR,
+    tenantId: string,
+    corpo: CorpoSosta,
+    storico: EventoFirRentri[]
+  ): Promise<void> {
+    const hash = sostaSha256(corpo)
+    const dopo = storico.findIndex(
+      e => OPERAZIONI_CHE_AZZERANO.includes(e.operazione) && e.esito === 'ACCETTATA'
+    )
+    const accettata = storico.slice(0, dopo === -1 ? undefined : dopo).some(e => {
+      if (e.operazione !== OPERAZIONE_INVIO || e.esito !== 'ACCETTATA') return false
+      const inviato = corpoDaPayload(e.payload)
+      return inviato !== null && sostaSha256(inviato) === hash
+    })
+    if (!accettata) return
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
       fir.rentriNumeroFir as string
     )
-    // Al massimo una sosta non firmata alla volta (`FirmaSostaTecnica`): se l'ente ne mostra piu' d'una non si
-    // sa quale sia la nostra e non si adotta nulla.
-    const nonFirmate = sosteDelDettaglio(dettaglio.dati_soste_tecniche).filter(s => !s.firmata)
-    const presente =
-      inviato !== null &&
-      nonFirmate.length === 1 &&
-      sostaSha256(nonFirmate[0].corpo) === sostaSha256(inviato)
-
-    const base = {
-      tenantId,
-      firId: fir.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: pendente.payload,
-      transazioneId: pendente.transazioneId,
-      utenteId: pendente.utenteId,
+    if (sosteDelDettaglio(dettaglio.dati_soste_tecniche).some(s => sostaSha256(s.corpo) === hash)) {
+      throw this.giaRegistrata(corpo)
     }
-    if (presente) {
-      await this.registraEvento({
-        ...base,
-        esito: 'ACCETTATA',
-        dettaglioEnte:
-          'riconciliata: sosta tecnica trovata nel dettaglio del formulario, non firmata, con lo stesso luogo e gli stessi istanti',
-        statoFormularioDopo: dettaglio.stato_formulario ?? null,
-      })
-      this.logger.info('Invio di sosta tecnica senza esito riconciliato: presente presso l’ente', {
-        firId: fir.id,
-        tenantId,
-        eventoId: pendente.id,
-        correlationId,
-      })
-      return
-    }
+  }
 
-    if (
-      !statoTransazioneNoto &&
-      Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_SOSTA_MS
-    ) {
+  /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
+  private verificaConferma(
+    tenantId: string,
+    comando: ComandoSostaTecnica,
+    storico: EventoFirRentri[],
+    { daConfermare, ancoraInElaborazione, soste = [] }: Riconciliazione
+  ): string | null {
+    const aperto = this.invioSenzaEsito(storico)
+    if (aperto && aperto.id !== daConfermare?.id) {
       throw this.inVerifica(
-        "L'ultima sosta tecnica inviata è ancora senza esito e l'ente non la mostra: potrebbe essere ancora in elaborazione. Riprova fra qualche minuto."
+        'Nel frattempo è partita un’altra sosta tecnica, ancora senza esito: riprova fra qualche minuto.'
       )
     }
-    await this.registraEvento({
-      ...base,
-      esito: 'RIFIUTATA',
-      dettaglioEnte:
-        'riconciliata: la sosta tecnica inviata senza esito non risulta presso l’ente (nessuna sosta non firmata con lo stesso luogo e gli stessi istanti)',
-      statoFormularioDopo: dettaglio.stato_formulario ?? null,
-    })
-    this.logger.info('Invio di sosta tecnica senza esito riconciliato: assente presso l’ente', {
-      firId: fir.id,
+    if (!daConfermare) return null
+    const impronta = improntaPressoEnte(
+      soste.map(s => `${sostaSha256(s.corpo)}:${s.firmata ? 1 : 0}`)
+    )
+    if (!confermaValida(comando.reinvioConfermato, daConfermare.id, impronta)) {
+      const inviato = corpoDaPayload(daConfermare.payload)
+      throw domandaDiReinvio({
+        rule: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+        cosa: inviato ? descriviSosta(inviato) : 'una sosta tecnica',
+        oraPressoEnte:
+          soste.length === 0
+            ? "ora l'ente non mostra nessuna sosta tecnica."
+            : "ora l'ente non la mostra fra le soste tecniche del formulario.",
+        ancoraInElaborazione,
+        tentativo: daConfermare,
+        pressoEnte: impronta,
+      })
+    }
+    this.logger.info('Nuovo invio di sosta tecnica confermato dopo un invio senza esito', {
+      firId: comando.firId,
       tenantId,
-      eventoId: pendente.id,
-      correlationId,
+      utenteId: comando.utenteId,
+      tentativo: daConfermare.id,
     })
+    return daConfermare.id
+  }
+
+  private giaRegistrata(corpo: CorpoSosta): DomainException {
+    return DomainException.businessRuleViolation(
+      'SOSTA_TECNICA_GIA_REGISTRATA',
+      `Risulta già registrata presso l'ente ${descriviSosta(corpo)}: non è stata inviata di nuovo. ` +
+        'Se devi dichiarare una sosta con dati diversi, invia di nuovo.'
+    )
   }
 
   /** Validazione del comando; restituisce il corpo del contratto (luogo ripulito, istanti in UTC). */
@@ -946,6 +1103,14 @@ function sostaSha256(corpo: CorpoSosta): string {
   return createHash('sha256')
     .update(JSON.stringify([corpo.luogo_stazionamento.trim(), sosp, ripr]), 'utf8')
     .digest('hex')
+}
+
+/** La sosta in parole, per i messaggi. */
+function descriviSosta(corpo: CorpoSosta): string {
+  return (
+    `la sosta tecnica «${corpo.luogo_stazionamento}», dal ${dataOraItaliana(corpo.data_ora_sospensione)} ` +
+    `al ${dataOraItaliana(corpo.data_ora_ripresa)}`
+  )
 }
 
 /** Il corpo inviato, riletto dal payload dello storico; `null` se incompleto (non si firma a scatola chiusa). */

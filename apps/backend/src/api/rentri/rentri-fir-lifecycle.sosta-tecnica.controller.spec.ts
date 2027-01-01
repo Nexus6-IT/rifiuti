@@ -9,6 +9,8 @@ import { RentriFirLifecycleController } from './rentri-fir-lifecycle.controller'
 import { SostaTecnicaFirRentriDto } from './dto/sosta-tecnica-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
 import { DomainException } from '../../domain/shared/domain-exception'
+import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
+import { richiestaDiConferma } from '../../application/rentri/richiesta-di-conferma'
 
 /**
  * FIR in viaggio P5 — rotte `POST rentri/fir/:id/sosta-tecnica` e `.../firma-sosta-tecnica`: ruolo effettivo,
@@ -98,6 +100,8 @@ describe('RentriFirLifecycleController — sosta tecnica', () => {
       'SOSTA_TECNICA_DI_ALTRO_SOGGETTO',
       'SOSTA_TECNICA_IN_VERIFICA',
       'SOSTA_TECNICA_ESITO_INCERTO',
+      'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+      'SOSTA_TECNICA_GIA_REGISTRATA',
       'SESSIONE_FIRMA_IN_CORSO',
     ])('%s: 409 con codice stabile e messaggio per l utente', async codice => {
       sosta.invia.mockRejectedValue(
@@ -140,6 +144,61 @@ describe('RentriFirLifecycleController — sosta tecnica', () => {
         await controller.dichiaraSostaTecnica('f', dto(), 'B', 'u1', REQ).catch(e => e)
       ).toBeInstanceOf(NotFoundException)
     })
+  })
+
+  it('la domanda attraversa il filtro globale con `error` e `details.conferma`', async () => {
+    const conferma = {
+      tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+      pressoEnte: 'a'.repeat(64),
+    }
+    sosta.invia.mockRejectedValue(
+      richiestaDiConferma('SOSTA_TECNICA_REINVIO_DA_CONFERMARE', 'Confermi?', conferma)
+    )
+    const errore = await controller.dichiaraSostaTecnica('f', dto(), 'B', 'u1', REQ).catch(e => e)
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    new HttpExceptionFilter({
+      setContext: jest.fn(),
+      error: jest.fn(),
+      warn: jest.fn(),
+    } as any).catch(errore, {
+      switchToHttp: () => ({
+        getResponse: () => res,
+        getRequest: () => ({ url: '/x', method: 'POST' }),
+      }),
+    } as any)
+    expect(res.json.mock.calls[0][0]).toMatchObject({
+      statusCode: 409,
+      error: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+      message: 'Confermi?',
+      details: { conferma },
+    })
+  })
+
+  it('reinvioConfermato passa dal DTO allo use case; il contenuto si valida', async () => {
+    const { ValidationPipe } = await import('@nestjs/common')
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    })
+    const valida = (reinvioConfermato: unknown) =>
+      pipe.transform(
+        { ...dto(), reinvioConfermato },
+        { type: 'body', metatype: SostaTecnicaFirRentriDto }
+      )
+    const conferma = {
+      tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+      pressoEnte: 'a'.repeat(64),
+    }
+
+    const corpo = await valida(conferma)
+    await controller.dichiaraSostaTecnica('f', corpo, 'B', 'u1', REQ)
+    expect(sosta.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+
+    await expect(valida({ ...conferma, tentativo: 'x' })).rejects.toThrow()
+    await expect(valida({ ...conferma, pressoEnte: 'a'.repeat(65) })).rejects.toThrow()
+    await expect(valida({ tentativo: conferma.tentativo })).rejects.toThrow()
+    await expect(valida('si')).rejects.toThrow()
   })
 
   describe('DTO', () => {

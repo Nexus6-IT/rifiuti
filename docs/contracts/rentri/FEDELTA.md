@@ -700,6 +700,15 @@ senza esito (INCERTA, o INVIATA di un processo morto) e ci verifica, prima di og
 sosta non firmata con lo stesso luogo e gli stessi istanti di quella dichiarata da noi (le date si confrontano come
 istanti, non come stringhe: l'ente puo' rinormalizzare il formato).
 
+Reinvio dopo un invio senza esito (2027-01-01, vale per sosta, annotazione, trasbordi e nuovo destinatario): il
+contratto non da' un id all'operazione (la sosta ha solo luogo e due istanti: due soste uguali non si distinguono e
+valgono come la stessa; `trasportatore_id` e' nullable e non si usa). Se il dettaglio la mostra, firmata o no, si
+riconcilia e non si reinvia; se non la mostra non si reinvia mai da soli: entro la finestra della fase ente 409
+`*_IN_VERIFICA` con l'ora di riprova, oltre 409 `*_REINVIO_DA_CONFERMARE` (l'invio resta aperto, nessuna
+`RIFIUTATA`). Una transazione «in elaborazione» blocca per 24 ore dall'invio, poi si pone la stessa domanda. Un 404
+sulla transazione non salta la finestra (l'id nasce da un 202). Non verificato: che l'ente riporti il luogo identico
+a quello inviato (se lo normalizza si arriva alla domanda).
+
 Limiti noti della fake (stessi dell'annotazione, §8.3): controlla lo stato solo al POST (la transizione avviene
 all'elaborazione: per questo WasteFlow serializza gli invii con una prenotazione locale), non verifica che la
 sosta sia dichiarata dal trasportatore che ha in carico il rifiuto (il contratto dice cosi': WasteFlow controlla

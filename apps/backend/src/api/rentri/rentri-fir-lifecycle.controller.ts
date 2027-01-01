@@ -151,6 +151,8 @@ const RULE_CONFLITTO = new Set([
   'SOSTA_TECNICA_DI_ALTRO_SOGGETTO',
   'SOSTA_TECNICA_IN_VERIFICA',
   'SOSTA_TECNICA_ESITO_INCERTO',
+  'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+  'SOSTA_TECNICA_GIA_REGISTRATA',
   'FIRMA_SOSTA_TECNICA_NON_DISPONIBILE',
   'TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR',
   'TRASBORDO_TOTALE_DA_FIRMARE',
@@ -948,7 +950,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR, SOSTA_TECNICA_DA_FIRMARE, SOSTA_TECNICA_DI_ALTRO_SOGGETTO, SOSTA_TECNICA_IN_VERIFICA, SOSTA_TECNICA_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR, SOSTA_TECNICA_DA_FIRMARE, SOSTA_TECNICA_DI_ALTRO_SOGGETTO, SOSTA_TECNICA_IN_VERIFICA, SOSTA_TECNICA_ESITO_INCERTO, SOSTA_TECNICA_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), SOSTA_TECNICA_GIA_REGISTRATA o SESSIONE_FIRMA_IN_CORSO',
   })
   async dichiaraSostaTecnica(
     @Param('id') firId: string,
@@ -967,6 +969,7 @@ export class RentriFirLifecycleController {
         luogoStazionamento: dto.luogoStazionamento,
         dataOraSospensione: dto.dataOraSospensione,
         dataOraRipresa: dto.dataOraRipresa,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
@@ -1209,6 +1212,8 @@ export class RentriFirLifecycleController {
           codice: rule,
           error: rule,
           message: error.metadata?.details ?? error.message,
+          // Il filtro globale espone `details`: la domanda di reinvio porta cio' che il client rimanda.
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
       // C1: l'ente non considera piu' attiva la credenziale PERSONALE di chi firma. Mai ricadere su

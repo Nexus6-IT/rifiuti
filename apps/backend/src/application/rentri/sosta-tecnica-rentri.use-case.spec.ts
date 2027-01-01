@@ -1,6 +1,10 @@
 import { FIR, ParteFIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { TrasmissioneRentriIncertaError } from '../../infrastructure/rentri/rentri-api.client'
-import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import {
+  RentriApiError,
+  RispostaRentriInattesaError,
+} from '../../infrastructure/rentri/rentri-http-resilienza'
+import { DomainException } from '../../domain/shared/domain-exception'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 import {
@@ -9,6 +13,7 @@ import {
   tipoOperazioneSostaTecnica,
   tipoPrenotazioneInvioSostaTecnica,
 } from './sosta-tecnica-rentri.use-case'
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 
 /**
  * FIR in viaggio P5 — sosta tecnica: luogo 1..1000, sospensione < ripresa, date in UTC, solo un trasportatore
@@ -191,6 +196,26 @@ describe('SostaTecnicaRentriUseCase', () => {
       statoFormularioDopo: 'FirmaSostaTecnica',
       utenteId: 'u1',
     })
+  }
+
+  /** Dopo un invio /azioni propone di nuovo la sosta (il doppio di base passa alla firma). */
+  function rimettiAzioni(a: ReturnType<typeof ambiente>) {
+    a.getAzioni.execute.mockReset()
+    a.getAzioni.execute
+      .mockResolvedValueOnce({ azioni: [{ operazione: 'SostaTecnica' }] })
+      .mockResolvedValue({ azioni: [{ operazione: 'AcquisizioneFirmaSostaTecnica' }] })
+  }
+
+  async function domanda(a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) {
+    const errore = await a.useCase.invia(comando(extra)).then(
+      () => {
+        throw new Error('attesa la domanda di conferma')
+      },
+      (e: DomainException) => e
+    )
+    expect(errore.metadata?.rule).toBe('SOSTA_TECNICA_REINVIO_DA_CONFERMARE')
+    rimettiAzioni(a)
+    return errore as DomainException & { metadata: Record<string, any> }
   }
 
   async function righeSosta(a: ReturnType<typeof ambiente>) {
@@ -681,13 +706,211 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(await a.sessioni.trovaAperta(TENANT, FIR_ID)).toBeNull()
     })
 
-    it("INVIATA vecchia (processo morto) e non presso l'ente: RIFIUTATA riconciliata e si reinvia", async () => {
+    it("INVIATA vecchia (processo morto) e non presso l'ente: domanda, nessun POST e nessuna riga", async () => {
       const a = ambiente({ soste: [] })
       await invioSenzaEsito(a, 'INVIATA')
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain(LUOGO)
+      expect(errore.metadata.details).toContain('18/11/2026 11:00')
+      expect(errore.metadata.details).toContain('può risultare due volte')
+      expect(errore.metadata.details).toContain('portale RENTRI')
+      expect(errore.metadata.conferma).toEqual({
+        tentativo: a.eventi.righe[0].id,
+        pressoEnte: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      expect(a.eventi.righe).toHaveLength(1)
+    })
+
+    it('confermata: un solo POST e la riga INVIATA dice chi ha confermato e quale tentativo', async () => {
+      const a = ambiente()
+      await invioSenzaEsito(a, 'INCERTA')
+      const tentativo = a.eventi.righe[0].id
+      const { conferma } = (await domanda(a)).metadata
+      rimettiAzioni(a)
+
+      await a.useCase.invia(comando({ reinvioConfermato: conferma, utenteId: 'u2' }))
+
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+      const inviata = a.eventi.righe.find(r => r.esito === 'INVIATA')
+      expect(inviata).toMatchObject({ utenteId: 'u2' })
+      expect(inviata?.dettaglioEnte).toContain(
+        `nuovo invio confermato dopo il tentativo ${tentativo}`
+      )
+      expect(a.eventi.righe.map(r => r.esito)).not.toContain('RIFIUTATA')
+    })
+
+    it.each([['tentativo'], ['pressoEnte']])(
+      'conferma con %s superato: domanda di nuovo, nessun POST',
+      async campo => {
+        const a = ambiente({ soste: [] })
+        await invioSenzaEsito(a, 'INCERTA')
+        const { conferma } = (await domanda(a)).metadata
+        rimettiAzioni(a)
+        const errore = await domanda(a, {
+          reinvioConfermato: {
+            ...(conferma as object),
+            [campo]: campo === 'tentativo' ? FIR_ID : 'f'.repeat(64),
+          },
+        })
+        expect(errore.metadata.conferma).toEqual(conferma)
+        expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      }
+    )
+
+    it("l'elenco dell'ente e' cambiato dopo la domanda: si chiede di nuovo", async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      const { conferma } = (await domanda(a)).metadata
+      rimettiAzioni(a)
+      a.client.leggiFormulario.mockResolvedValue({
+        dati_soste_tecniche: [{ ...CORPO, luogo_stazionamento: 'altra', dati_firma: {} }],
+      })
+      await domanda(a, { reinvioConfermato: conferma })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('confermata e poi rifiutata di certo (429): il tentativo di prima resta aperto, si richiede', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      const prima = (await domanda(a)).metadata.conferma
+      rimettiAzioni(a)
+      a.client.inviaSostaTecnica.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: prima }))).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_RENTRI_RIFIUTATA' }),
+      })
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma).toEqual(prima)
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+    })
+
+    it('firma() su un invio assente non scrive nulla: invia dopo chiede ancora', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'SostaTecnica' }] })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'FIRMA_SOSTA_TECNICA_NON_DISPONIBILE' }),
+      })
+      expect(a.eventi.righe).toHaveLength(1)
+      await domanda(a)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('firmata fuori da WasteFlow: due righe, 409 GIA_REGISTRATA e nessun POST; ripetuta uguale idem', async () => {
+      const a = ambiente({ soste: [{ ...CORPO, dati_firma: { data_firma: 'x' } }] })
+      await invioSenzaEsito(a, 'INCERTA')
+      const atteso = {
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_GIA_REGISTRATA' }),
+      }
+
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject(atteso)
+      expect(a.eventi.righe.slice(1).map(r => [r.operazione, r.esito, r.utenteId])).toEqual([
+        ['SostaTecnica', 'ACCETTATA', 'u1'],
+        ['AcquisizioneFirmaSostaTecnica', 'ACCETTATA', null],
+      ])
+      expect(a.eventi.righe[2].dettaglioEnte).toContain('firmata fuori da WasteFlow')
+
+      rimettiAzioni(a)
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject(atteso)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      expect(a.eventi.righe).toHaveLength(3)
+
+      // Dati diversi: e' un'altra sosta, parte.
+      rimettiAzioni(a)
+      await a.useCase.invia(comando({ luogoStazionamento: 'Altra area' }))
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+    })
+
+    it("sosta gia' accettata ma non piu' presso l'ente (reset dal portale): si invia", async () => {
+      const a = ambiente({ soste: [] })
+      await sostaNostraInSospeso(a)
       await a.useCase.invia(comando())
       expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
-      const righe = await righeSosta(a)
-      expect(righe).toContain('RIFIUTATA')
+    })
+
+    it('transazione conclusa con errore: si invia senza domanda, anche dentro la finestra', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA', 1000, 'tr-ko')
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [] },
+      })
+      await a.useCase.invia(comando())
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+      expect(await righeSosta(a)).toContain('RIFIUTATA')
+    })
+
+    it('429 a tentativi esauriti: RIFIUTATA, al tentativo dopo nessuna domanda', async () => {
+      const a = ambiente({ soste: [] })
+      a.client.inviaSostaTecnica.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_RENTRI_RIFIUTATA' }),
+      })
+      expect(await righeSosta(a)).toEqual(['RIFIUTATA', 'INVIATA'])
+      rimettiAzioni(a)
+      await a.useCase.invia(comando())
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(2)
+    })
+
+    it('richiesta non partita (certificato): RIFIUTATA, non incerta', async () => {
+      const a = ambiente({ soste: [] })
+      a.client.inviaSostaTecnica.mockRejectedValueOnce(
+        segnaRichiestaNonPartita(new Error('certificato scaduto'))
+      )
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_RENTRI_RIFIUTATA' }),
+      })
+      expect(await righeSosta(a)).toEqual(['RIFIUTATA', 'INVIATA'])
+    })
+
+    it('408: resta incerto', async () => {
+      const a = ambiente({ soste: [] })
+      a.client.inviaSostaTecnica.mockRejectedValueOnce(
+        new RispostaRentriInattesaError('x', 408, undefined, undefined)
+      )
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_ESITO_INCERTO' }),
+      })
+    })
+
+    it('/azioni non propone la sosta: OPERAZIONE_NON_DISPONIBILE, nessuna domanda', async () => {
+      const a = ambiente({ soste: [], azioni: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'OPERAZIONE_NON_DISPONIBILE' }),
+      })
+      expect(a.eventi.righe).toHaveLength(1)
+    })
+
+    it("un altro invio e' partito durante la lettura: IN_VERIFICA, nessun POST", async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      a.client.leggiFormulario.mockImplementationOnce(async () => {
+        await invioSenzaEsito(a, 'INVIATA', 0)
+        return { dati_soste_tecniche: [] }
+      })
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_IN_VERIFICA' }),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('un altro invio passa fra la lettura e la scrittura: SESSIONE_FIRMA_IN_CORSO, nessun POST', async () => {
+      const a = ambiente()
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockImplementationOnce(async () => {
+        await invioSenzaEsito(a, 'INVIATA', 0)
+        return { azioni: [{ operazione: 'SostaTecnica' }] }
+      })
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SESSIONE_FIRMA_IN_CORSO' }),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
     it("transazione ancora in elaborazione presso l'ente: IN_VERIFICA anche fuori dalla finestra", async () => {
@@ -700,12 +923,53 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
-    it('transazione nota e non trovata: decisione subito dal dettaglio, anche dentro la finestra', async () => {
+    const inElaborazione = async (eta: number, soste: unknown[] = []) => {
+      const a = ambiente({ soste })
+      await invioSenzaEsito(a, 'INCERTA', eta, 'tr-lenta')
+      a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
+      return a
+    }
+
+    it('in elaborazione da meno di 24 ore: IN_VERIFICA, nessun POST', async () => {
+      const a = await inElaborazione(24 * 3600_000 - 60_000)
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_IN_VERIFICA' }),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('in elaborazione da oltre 24 ore e assente: domanda che lo dice; confermata, un POST', async () => {
+      const a = await inElaborazione(24 * 3600_000 + 60_000)
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('ancora in elaborazione')
+      expect(errore.metadata.details).toContain('può risultare due volte')
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      expect(a.eventi.righe).toHaveLength(1)
+      rimettiAzioni(a)
+      await a.useCase.invia(comando({ reinvioConfermato: errore.metadata.conferma }))
+      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+    })
+
+    it("in elaborazione da oltre 24 ore ma la sosta c'e': si riconcilia, nessuna domanda", async () => {
+      const a = await inElaborazione(24 * 3600_000 + 60_000, [{ ...CORPO, dati_firma: {} }])
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_GIA_REGISTRATA' }),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      expect(await righeSosta(a)).toEqual(['ACCETTATA', 'INCERTA'])
+    })
+
+    it('transazione non trovata: la finestra non si salta (IN_VERIFICA con l ora di riprova)', async () => {
       const a = ambiente({ soste: [] })
       await invioSenzaEsito(a, 'INCERTA', 1000, 'tr-sparita')
       a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'NON_TROVATA' })
-      await a.useCase.invia(comando())
-      expect(a.client.inviaSostaTecnica).toHaveBeenCalledTimes(1)
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({
+          rule: 'SOSTA_TECNICA_IN_VERIFICA',
+          details: expect.stringMatching(/Riprova dalle \d\d:\d\d\./),
+        }),
+      })
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
     it("dettaglio non leggibile: l'errore si propaga, nessuna decisione e nessun POST", async () => {

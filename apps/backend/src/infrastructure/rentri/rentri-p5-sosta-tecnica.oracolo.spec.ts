@@ -755,7 +755,7 @@ describe('P5 — sosta tecnica contro la fake RENTRI (in-process)', () => {
       }
     }, 60000)
 
-    it('INCERTA -> assente: la sosta non e presso l ente, passata la finestra si chiude e si reinvia una sola volta', async () => {
+    it('INCERTA -> assente: passata la finestra si chiede, con la conferma parte UNA volta sola', async () => {
       const tenantId = 'tenant-oracolo-p5-r2'
       const numeroFir = 'BCDFGH00070ZT'
       const { fir, client, sostaTecnica, eventi } = await preparaFirDaFirmare(
@@ -771,41 +771,93 @@ describe('P5 — sosta tecnica contro la fake RENTRI (in-process)', () => {
         )
       agganciaConfermaAutomatica(client)
       const completatore = avviaCompletatore()
+      const invia = (extra: Record<string, unknown> = {}) =>
+        sostaTecnica.invia({ firId: fir.id, tenantId, ...COMANDO, ...TEMPI, ...extra })
 
       try {
-        await expect(
-          sostaTecnica.invia({ firId: fir.id, tenantId, ...COMANDO, ...TEMPI })
-        ).rejects.toMatchObject({
+        await expect(invia()).rejects.toMatchObject({
           metadata: { rule: 'SOSTA_TECNICA_ESITO_INCERTO' },
         })
-
         // Dentro la finestra: l'ente non la mostra ma potrebbe essere in elaborazione.
-        await expect(
-          sostaTecnica.invia({ firId: fir.id, tenantId, ...COMANDO, ...TEMPI })
-        ).rejects.toMatchObject({ metadata: { rule: 'SOSTA_TECNICA_IN_VERIFICA' } })
-        expect(inviaSosta).toHaveBeenCalledTimes(1)
+        await expect(invia()).rejects.toMatchObject({
+          metadata: { rule: 'SOSTA_TECNICA_IN_VERIFICA' },
+        })
 
-        // Passata la finestra: si chiude come RIFIUTATA e si reinvia.
+        // Passata la finestra: nessun reinvio silenzioso, si chiede.
         const incerta = (await eventi.elenca(tenantId, fir.id)).find(e => e.esito === 'INCERTA')!
         incerta.createdAt = new Date(Date.now() - 3600_000)
+        const domanda = await invia().catch(e => e)
+        expect(domanda.metadata.rule).toBe('SOSTA_TECNICA_REINVIO_DA_CONFERMARE')
+        expect(inviaSosta).toHaveBeenCalledTimes(1)
         inviaSosta.mockRestore()
         const reinvio = jest.spyOn(client, 'inviaSostaTecnica')
 
-        const esito = await sostaTecnica.invia({ firId: fir.id, tenantId, ...COMANDO, ...TEMPI })
+        const esito = await invia({ reinvioConfermato: domanda.metadata.conferma })
 
         expect(esito.firma.esito).toBe('COMPLETATA')
         expect(reinvio).toHaveBeenCalledTimes(1)
+        expect(
+          (await client.leggiFormulario(tenantId, numeroFir)).dati_soste_tecniche
+        ).toHaveLength(1)
         const righe = (await eventi.elenca(tenantId, fir.id))
           .reverse()
           .map(e => [e.operazione, e.esito])
         expect(righe).toEqual([
           ['SostaTecnica', 'INVIATA'],
           ['SostaTecnica', 'INCERTA'],
-          ['SostaTecnica', 'RIFIUTATA'],
           ['SostaTecnica', 'INVIATA'],
           ['SostaTecnica', 'ACCETTATA'],
           ['AcquisizioneFirmaSostaTecnica', 'ACCETTATA'],
         ])
+      } finally {
+        completatore.ferma()
+      }
+    }, 60000)
+
+    it('risposta persa e firma fatta fuori da WasteFlow: il nuovo invio NON ne crea una seconda', async () => {
+      const tenantId = 'tenant-oracolo-p5-r3'
+      const numeroFir = 'BCDFGH00070ZF'
+      const { fir, client, sostaTecnica } = await preparaFirDaFirmare(
+        numeroFir,
+        tenantId,
+        'InserimentoAccettazione'
+      )
+      const originale = client.inviaSostaTecnica.bind(client)
+      // L'ente registra la sosta, la risposta si perde.
+      const inviaSosta = jest
+        .spyOn(client, 'inviaSostaTecnica')
+        .mockImplementationOnce(async (...args) => {
+          await originale(...args)
+          throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA', undefined, 'sosta tecnica')
+        })
+      const completatore = avviaCompletatore()
+      const invia = () => sostaTecnica.invia({ firId: fir.id, tenantId, ...COMANDO, ...TEMPI })
+
+      try {
+        await expect(invia()).rejects.toMatchObject({
+          metadata: { rule: 'SOSTA_TECNICA_ESITO_INCERTO' },
+        })
+        const [sosta] = (await client.leggiFormulario(tenantId, numeroFir)).dati_soste_tecniche!
+        // Firmata dal portale dell'ente.
+        await seminaFormulario({
+          numero_fir: numeroFir,
+          stato: 'InserimentoAccettazione',
+          identificativo_soggetto: CF,
+          dati_soste_tecniche: [
+            { ...(sosta as object), dati_firma: { data_firma: '2026-11-18T13:00:00Z' } },
+          ],
+        })
+
+        await expect(invia()).rejects.toMatchObject({
+          metadata: { rule: 'SOSTA_TECNICA_GIA_REGISTRATA' },
+        })
+        await expect(invia()).rejects.toMatchObject({
+          metadata: { rule: 'SOSTA_TECNICA_GIA_REGISTRATA' },
+        })
+        expect(inviaSosta).toHaveBeenCalledTimes(1)
+        expect(
+          (await client.leggiFormulario(tenantId, numeroFir)).dati_soste_tecniche
+        ).toHaveLength(1)
       } finally {
         completatore.ferma()
       }

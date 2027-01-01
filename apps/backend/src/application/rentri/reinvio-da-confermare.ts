@@ -19,20 +19,33 @@ export interface ConfermaReinvio {
   pressoEnte: string
 }
 
-export type EsitoTransazioneNota = 'IN_ELABORAZIONE' | 'RIFIUTATA' | 'DA_VERIFICARE'
+export type EsitoTransazioneNota =
+  | 'IN_ELABORAZIONE'
+  | 'ANCORA_IN_ELABORAZIONE'
+  | 'RIFIUTATA'
+  | 'DA_VERIFICARE'
+
+/** Dopo quanto tempo dall'invio una transazione sempre «in elaborazione» smette di bloccare e si chiede. */
+export const ATTESA_MASSIMA_ELABORAZIONE_MS = 24 * 3600_000
 
 /**
- * Che cosa dice la transazione di un invio senza esito. `IN_ELABORAZIONE` blocca senza scadenza: e' l'unico
- * punto da cambiare se si decide di porre la domanda anche in quel caso. `NON_TROVATA` e una conclusione senza
- * errore non provano che l'operazione manchi: si guarda il dettaglio, senza saltare la finestra.
+ * Che cosa dice la transazione di un invio senza esito partito a `partenza`. `IN_ELABORAZIONE` blocca per 24 ore;
+ * poi `ANCORA_IN_ELABORAZIONE`: si guarda il dettaglio e, se l'operazione manca, si chiede. `NON_TROVATA` e una
+ * conclusione senza errore non provano che l'operazione manchi: si guarda il dettaglio, senza saltare la
+ * finestra.
  */
 export function classificaTransazione(
   transazione:
     | { stato: 'IN_ELABORAZIONE' }
     | { stato: 'NON_TROVATA' }
-    | { stato: 'COMPLETATA'; esito: EsitoFormulario }
+    | { stato: 'COMPLETATA'; esito: EsitoFormulario },
+  partenza: Date
 ): EsitoTransazioneNota {
-  if (transazione.stato === 'IN_ELABORAZIONE') return 'IN_ELABORAZIONE'
+  if (transazione.stato === 'IN_ELABORAZIONE') {
+    return Date.now() - partenza.getTime() < ATTESA_MASSIMA_ELABORAZIONE_MS
+      ? 'IN_ELABORAZIONE'
+      : 'ANCORA_IN_ELABORAZIONE'
+  }
   return transazione.stato === 'COMPLETATA' && transazione.esito.errore
     ? 'RIFIUTATA'
     : 'DA_VERIFICARE'
@@ -81,26 +94,38 @@ export function oraDiRiprova(partenza: Date, finestraMs: number): string {
   return dataOraItaliana(new Date(fine)).slice(-5)
 }
 
+/** Testo per un errore nato prima di partire (certificato, firma, limitatore): l'ente non ha ricevuto nulla. */
+export function motivoNonPartita(errore: unknown): string {
+  const causa = errore instanceof Error ? errore.message : String(errore)
+  return `la richiesta non è partita verso l'ente (${causa}): nessuna operazione è stata inviata, riprova.`
+}
+
 /** La domanda: 409 `*_REINVIO_DA_CONFERMARE` con `metadata.conferma`. */
-export function domandaDiReinvio(
-  rule: string,
-  /** Che cosa si era inviato, con i suoi dati (es. «la sosta tecnica (luogo, dalle ... alle ...)»). */
-  cosa: string,
+export function domandaDiReinvio(domanda: {
+  rule: string
+  /** Che cosa si era inviato, con i suoi dati (es. «la sosta tecnica (luogo, dal ... al ...)»). */
+  cosa: string
   /** Che cosa mostra ora l'ente. */
-  oraPressoEnte: string,
-  tentativo: EventoFirRentri,
+  oraPressoEnte: string
+  /** La transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  tentativo: EventoFirRentri
   pressoEnte: string
-): DomainException {
+}): DomainException {
+  const { rule, cosa, oraPressoEnte, ancoraInElaborazione, tentativo, pressoEnte } = domanda
   const conferma: ConfermaReinvio = { tentativo: tentativo.id, pressoEnte }
+  const elaborazione = ancoraInElaborazione
+    ? "l'ente la dà ancora in elaborazione dopo oltre 24 ore; "
+    : ''
   return richiestaDiConferma(
     rule,
     `Il ${dataOraItaliana(tentativo.createdAt)} è stato inviato ${cosa}: l'esito non è arrivato e ` +
-      `${oraPressoEnte} Se invii di nuovo può risultare due volte: prima controlla sul portale RENTRI.`,
+      `${elaborazione}${oraPressoEnte} Se invii di nuovo può risultare due volte: prima controlla sul portale RENTRI.`,
     conferma
   )
 }
 
-const TRACCIA = /^nuovo invio confermato dopo il tentativo ([0-9a-f-]+|\S+?)\./i
+const TRACCIA = /^nuovo invio confermato dopo il tentativo ([^\s.]+)\./
 
 /** Il tentativo senza esito che la riga ha sostituito con un nuovo invio confermato, se c'e'. */
 export function tentativoSostituito(riga: EventoFirRentri): string | null {

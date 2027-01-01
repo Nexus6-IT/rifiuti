@@ -30,15 +30,25 @@ describe('reinvio da confermare', () => {
     expect(eRifiutoCerto(segnaRichiestaNonPartita(new Error('certificato')))).toBe(true)
   })
 
+  const pronta = (errore: boolean) => ({
+    stato: 'COMPLETATA' as const,
+    esito: { errore, validazione: [] as unknown[] },
+  })
+  const ORE_24 = 24 * 3600_000
+
   it('stati della transazione', () => {
-    expect(classificaTransazione({ stato: 'IN_ELABORAZIONE' })).toBe('IN_ELABORAZIONE')
-    expect(classificaTransazione({ stato: 'NON_TROVATA' })).toBe('DA_VERIFICARE')
-    expect(
-      classificaTransazione({ stato: 'COMPLETATA', esito: { errore: false, validazione: [] } })
-    ).toBe('DA_VERIFICARE')
-    expect(
-      classificaTransazione({ stato: 'COMPLETATA', esito: { errore: true, validazione: [] } })
-    ).toBe('RIFIUTATA')
+    const partenza = new Date()
+    expect(classificaTransazione({ stato: 'IN_ELABORAZIONE' }, partenza)).toBe('IN_ELABORAZIONE')
+    expect(classificaTransazione({ stato: 'NON_TROVATA' }, partenza)).toBe('DA_VERIFICARE')
+    expect(classificaTransazione(pronta(false), partenza)).toBe('DA_VERIFICARE')
+    expect(classificaTransazione(pronta(true), partenza)).toBe('RIFIUTATA')
+  })
+
+  it("in elaborazione blocca per 24 ore dall'invio, poi si chiede", () => {
+    const ora = Date.now()
+    const stato = { stato: 'IN_ELABORAZIONE' } as const
+    expect(classificaTransazione(stato, new Date(ora - ORE_24 + 60_000))).toBe('IN_ELABORAZIONE')
+    expect(classificaTransazione(stato, new Date(ora - ORE_24))).toBe('ANCORA_IN_ELABORAZIONE')
   })
 
   it("la conferma vale solo per quel tentativo e per quell'elenco", () => {
