@@ -1,10 +1,12 @@
 import { HttpClient, HttpContext, HttpContextToken, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, inject } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 
 export const CHIAVE_REVOCHE = 'wasteflow.campo.revoche';
 const API = '/api/v1';
 const TIMEOUT_MS = 15_000;
+const PRIMA_ATTESA_MS = 30_000;
+const ATTESA_MASSIMA_MS = 15 * 60_000;
 
 /** La richiesta porta da se' le sue credenziali: la sessione aperta non va aggiunta ne' chiusa. */
 export const SENZA_SESSIONE = new HttpContextToken<boolean>(() => false);
@@ -22,22 +24,77 @@ export class RevocheSospese {
   private inCorso: Promise<void> | null = null;
   private inAscolto = false;
 
-  /** All'avvio dell'app: riprova subito e poi a ogni ritorno della rete. */
+  private tentativi = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  private readonly alRitornoRete = () => void this.riprova();
+  private readonly allaRipresa = () => {
+    if (document.visibilityState === 'visible') void this.riprova();
+  };
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.inAscolto = false;
+      clearTimeout(this.timer);
+      window.removeEventListener('online', this.alRitornoRete);
+      document.removeEventListener('visibilitychange', this.allaRipresa);
+    });
+  }
+
+  /**
+   * All'avvio dell'app: riprova subito, poi a ogni ritorno della rete o dell'app in primo piano.
+   * Finche' resta qualcosa riprova anche da se', con attesa crescente, fino alla scadenza del token:
+   * un timeout, un 429 o un 5xx arrivano col telefono «online», e nessun evento li seguirebbe.
+   */
   avvia(): void {
     if (!this.inAscolto) {
       this.inAscolto = true;
-      window.addEventListener('online', () => void this.riprova());
+      window.addEventListener('online', this.alRitornoRete);
+      document.addEventListener('visibilitychange', this.allaRipresa);
     }
     void this.riprova();
   }
 
   aggiungi(refreshToken: string): void {
     this.scrivi([...this.leggi().filter((t) => t !== refreshToken), refreshToken]);
+    this.tentativi = 0;
+    this.programma();
   }
 
   private riprova(): Promise<void> {
-    this.inCorso ??= this.ciclo().finally(() => (this.inCorso = null));
+    this.inCorso ??= this.daSoli().finally(() => {
+      this.inCorso = null;
+      this.programma();
+    });
     return this.inCorso;
+  }
+
+  /** Una sola scheda per volta (Web Locks; dove mancano, due revoche uguali sono innocue). */
+  private async daSoli(): Promise<void> {
+    if (!navigator.locks) return this.ciclo();
+    await navigator.locks.request(CHIAVE_REVOCHE, { ifAvailable: true }, async (lucchetto) => {
+      if (lucchetto) await this.ciclo();
+    });
+  }
+
+  private programma(): void {
+    clearTimeout(this.timer);
+    if (!this.inAscolto) return;
+    const scadenze = this.leggi().map(scadenzaMs);
+    if (scadenze.length === 0) {
+      this.tentativi = 0;
+      return;
+    }
+    // Mai oltre la prima scadenza: li' il token si cancella.
+    const attesa = Math.min(
+      PRIMA_ATTESA_MS * 2 ** this.tentativi,
+      ATTESA_MASSIMA_MS,
+      Math.max(0, Math.min(...scadenze) - Date.now()) + 1,
+    );
+    this.timer = setTimeout(() => {
+      this.tentativi++;
+      void this.riprova();
+    }, attesa);
   }
 
   private async ciclo(): Promise<void> {

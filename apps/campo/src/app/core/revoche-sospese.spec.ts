@@ -168,4 +168,118 @@ describe('«Esci» senza rete: la revoca sul server si ripete', () => {
     expect(sessione.autenticato()).toBe(false);
     expect(salvata()).toBeNull();
   });
+
+  describe('ritentativi con la rete «presente»', () => {
+    /** «Esci» con un errore del server, con i timer finti: non arriva nessun evento `online`. */
+    const esciConTimerFinti = async (status = 503) => {
+      vi.useFakeTimers();
+      const refresh = salvata().refreshToken as string;
+      sessione.esci().subscribe();
+      giu(LOGOUT, status);
+      await vi.advanceTimersByTimeAsync(0);
+      return refresh;
+    };
+    const passa = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const rinnovi = () => http.match(RINNOVO);
+    const fallisci = async () => {
+      const [r, ...altri] = rinnovi();
+      expect(altri).toEqual([]);
+      r.flush(null, { status: 503, statusText: 'Errore' });
+      await passa(0);
+    };
+
+    it('dopo un 503 o un 429 riprova da se’, con attesa crescente', async () => {
+      await esciConTimerFinti(429);
+      await passa(29_000);
+      expect(rinnovi()).toEqual([]);
+      await passa(2_000);
+      await fallisci();
+      await passa(59_000);
+      expect(rinnovi()).toEqual([]);
+      await passa(2_000);
+      await fallisci();
+      await passa(119_000);
+      expect(rinnovi()).toEqual([]);
+      await passa(2_000);
+      await fallisci();
+    });
+
+    it('l’attesa non supera i quindici minuti', async () => {
+      await esciConTimerFinti();
+      for (const secondi of [30, 60, 120, 240, 480, 900, 900]) {
+        await passa(secondi * 1000);
+        await fallisci();
+      }
+    });
+
+    it('quando l’app torna in primo piano riprova subito', async () => {
+      await esciConTimerFinti();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await passa(0);
+      expect(rinnovi()).toHaveLength(1);
+    });
+
+    it('alla scadenza del token smette e lo cancella', async () => {
+      entra('u1', '2', jwt('u1', 'corto', Math.floor(Date.now() / 1000) + 45));
+      await esciConTimerFinti();
+      await passa(30_000);
+      await fallisci();
+      await passa(16_000);
+      expect(rinnovi()).toEqual([]);
+      expect(coda()).toBe('');
+      await passa(3_600_000);
+      expect(rinnovi()).toEqual([]);
+    });
+
+    it('a elenco vuoto non resta nessun timer', async () => {
+      await esciConTimerFinti();
+      await passa(30_000);
+      rinnovi()[0].flush(null, { status: 401, statusText: 'No' });
+      await passa(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('due schede', () => {
+    /** Web Locks ridotto a cio' che serve: un solo titolare, gli altri ricevono `null`. */
+    const lucchetto = () => {
+      const presi = new Set<string>();
+      return {
+        request: async (
+          nome: string,
+          _opzioni: unknown,
+          fn: (l: object | null) => Promise<unknown>,
+        ) => {
+          if (presi.has(nome)) return fn(null);
+          presi.add(nome);
+          try {
+            return await fn({});
+          } finally {
+            presi.delete(nome);
+          }
+        },
+      };
+    };
+    beforeEach(() =>
+      Object.defineProperty(navigator, 'locks', { value: lucchetto(), configurable: true }),
+    );
+    afterEach(() => delete (navigator as { locks?: unknown }).locks);
+
+    it('non revocano mai insieme, e ciascuna non perde il token dell’altra', async () => {
+      const refresh = await esciSenzaRete();
+      const altra = TestBed.runInInjectionContext(() => new RevocheSospese());
+      window.dispatchEvent(new Event('online'));
+      altra.avvia();
+      await attesa();
+      const rinnovi = http.match(RINNOVO);
+      expect(rinnovi).toHaveLength(1);
+      // Mentre la prima e' in volo, l'altra scheda accoda la sua uscita.
+      const altro = jwt('u2', 'rb');
+      altra.aggiungi(altro);
+      rinnovi[0].flush(null, { status: 401, statusText: 'No' });
+      await attesa();
+      expect(JSON.parse(coda())).toEqual([altro]);
+      expect(refresh).not.toBe(altro);
+    });
+  });
 });
