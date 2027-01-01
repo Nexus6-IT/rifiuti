@@ -10,7 +10,7 @@
  * generazione: indice parziale `firs_ritiro_attivo_key`) oppure ERRORE con un codice stabile.
  * I messaggi sono fissi e non contengono id.
  */
-import { Injectable, Logger } from '@nestjs/common'
+import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common'
 import {
   FirGiaGeneratoDalRitiroError,
   RitiroNonProgrammatoError,
@@ -36,6 +36,8 @@ export type CodiceErroreGenerazione =
   | 'CER_NON_VALIDO'
   | 'SEDE_NON_VALIDA'
   | 'ANAGRAFICA_MANCANTE'
+  | 'LIMITE_FIR_RAGGIUNTO'
+  | 'OPERAZIONE_CONCORRENTE'
   | 'ERRORE_INTERNO'
 
 export type EsitoGenerazioneRiga =
@@ -52,7 +54,13 @@ export interface RisultatoGenerazione {
   righe: EsitoGenerazioneRiga[]
 }
 
-const MESSAGGI: Record<CodiceErroreGenerazione, string> = {
+/** Limite e attesa del turno non hanno un testo fisso: portano quello dell'errore. */
+type CodiceConMessaggioFisso = Exclude<
+  CodiceErroreGenerazione,
+  'LIMITE_FIR_RAGGIUNTO' | 'OPERAZIONE_CONCORRENTE'
+>
+
+const MESSAGGI: Record<CodiceConMessaggioFisso, string> = {
   RITIRO_NON_TROVATO: 'Ritiro non trovato.',
   RITIRO_NON_PROGRAMMATO: 'Il ritiro non è più programmato: non si può generare il FIR.',
   CER_NON_VALIDO: 'Il codice CER del ritiro non è valido.',
@@ -62,7 +70,7 @@ const MESSAGGI: Record<CodiceErroreGenerazione, string> = {
   ERRORE_INTERNO: 'Errore imprevisto durante la generazione del FIR.',
 }
 
-const errore = (ritiroId: string, codice: CodiceErroreGenerazione): EsitoGenerazioneRiga => ({
+const errore = (ritiroId: string, codice: CodiceConMessaggioFisso): EsitoGenerazioneRiga => ({
   ritiroId,
   esito: 'ERRORE',
   codice,
@@ -70,7 +78,7 @@ const errore = (ritiroId: string, codice: CodiceErroreGenerazione): EsitoGeneraz
 })
 
 /** Codice tipizzato del fallimento di `CreateFIRUseCase`; ogni altro caso e' un errore interno. */
-function codiceDaEsito(codice: string | undefined): CodiceErroreGenerazione {
+function codiceDaEsito(codice: string | undefined): CodiceConMessaggioFisso {
   switch (codice) {
     case CODICI_CREA_FIR.CER_NON_VALIDO:
       return 'CER_NON_VALIDO'
@@ -82,6 +90,10 @@ function codiceDaEsito(codice: string | undefined): CodiceErroreGenerazione {
       return 'ERRORE_INTERNO'
   }
 }
+
+/** 403 del limite di piano o 409 del turno non arrivato: decide `genera` come riportarli. */
+const eRifiutoDellaCreazione = (err: unknown): err is ForbiddenException | ConflictException =>
+  err instanceof ForbiddenException || err instanceof ConflictException
 
 @Injectable()
 export class GeneraFirDaRitiriService {
@@ -112,19 +124,76 @@ export class GeneraFirDaRitiriService {
 
     return nelContestoTenant(tenantId, async () => {
       // Ordine fisso: lo dà la stessa ORDER BY della lista (data, mezzo, ordine, creazione).
-      const ordinati = await this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+      const leggi = () => this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+      let ordinati = await leggi()
       const trovati = new Set(ordinati.map(r => r.id))
       // Gli stessi limiti della creazione a mano, prima di scrivere: il tetto mensile vale per
       // tutto il lotto, cosi' non ne resta uno a meta'. Chi ha gia' il FIR non conta.
       await this.abbonamenti.assertNotSuspended(tenantId)
-      const daCreare = ordinati.filter(r => r.stato === 'PROGRAMMATO' && !r.fir).length
-      if (daCreare > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, daCreare)
+      const daCreare = () => ordinati.filter(r => r.stato === 'PROGRAMMATO' && !r.fir).length
+      const verificaLotto = async () => {
+        const quanti = daCreare()
+        if (quanti > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, quanti)
+      }
+      try {
+        await verificaLotto()
+      } catch (err) {
+        // Un'altra richiesta puo' aver generato, dopo la lettura, proprio i FIR di questo lotto:
+        // quei ritiri non contano piu'. Se nulla e' cambiato, il rifiuto resta.
+        if (!(err instanceof ForbiddenException)) throw err
+        const prima = daCreare()
+        ordinati = await leggi()
+        if (daCreare() === prima) throw err
+        await verificaLotto()
+      }
       const righe: EsitoGenerazioneRiga[] = []
-      for (const ritiro of ordinati) {
-        righe.push(await this.generaUno(tenantId, utenteId, ritiro))
+      for (const [i, ritiro] of ordinati.entries()) {
+        try {
+          righe.push(await this.generaUno(tenantId, utenteId, ritiro))
+        } catch (err) {
+          // Richieste simultanee: limite riempito dopo il controllo del lotto, o turno non
+          // arrivato in tempo. Senza FIR creati ne' trovati si rifiuta tutto; altrimenti lo dice
+          // la riga.
+          if (!eRifiutoDellaCreazione(err) || !righe.some(r => r.esito !== 'ERRORE')) {
+            throw err
+          }
+          righe.push({
+            ritiroId: ritiro.id,
+            esito: 'ERRORE',
+            codice:
+              err instanceof ForbiddenException ? 'LIMITE_FIR_RAGGIUNTO' : 'OPERAZIONE_CONCORRENTE',
+            messaggio: err.message,
+          })
+          if (err instanceof ForbiddenException) {
+            const resto = ordinati.slice(i + 1).map(r => r.id)
+            righe.push(...(await this.senzaPosto(tenantId, resto, err.message)))
+            break
+          }
+        }
       }
       for (const id of ids) if (!trovati.has(id)) righe.push(errore(id, 'RITIRO_NON_TROVATO'))
       return { righe }
+    })
+  }
+
+  /**
+   * Limite esaurito: nessun altro tentativo di creazione. Una sola rilettura, perche' un'altra
+   * richiesta puo' aver generato nel frattempo alcuni dei ritiri rimasti.
+   */
+  private async senzaPosto(
+    tenantId: string,
+    ids: string[],
+    messaggio: string
+  ): Promise<EsitoGenerazioneRiga[]> {
+    if (ids.length === 0) return []
+    const letti = await this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+    const perId = new Map(letti.map(r => [r.id, r]))
+    return ids.map((ritiroId): EsitoGenerazioneRiga => {
+      const r = perId.get(ritiroId)
+      if (!r) return errore(ritiroId, 'RITIRO_NON_TROVATO')
+      if (r.stato !== 'PROGRAMMATO') return errore(ritiroId, 'RITIRO_NON_PROGRAMMATO')
+      if (r.fir) return { ritiroId, esito: 'GIA_GENERATO', firId: r.fir.id }
+      return { ritiroId, esito: 'ERRORE', codice: 'LIMITE_FIR_RAGGIUNTO', messaggio }
     })
   }
 
@@ -187,10 +256,17 @@ export class GeneraFirDaRitiriService {
         c.ritiroId
       )
 
-      const esito = await this.creaFir.execute(comando)
+      const primaDiScrivere = await this.abbonamenti.controlloLimiteFir(tenantId)
+      const esito = await this.creaFir.execute(comando, { primaDiScrivere })
       if (esito.isFailure) return errore(ritiroId, codiceDaEsito(esito.code))
       return { ritiroId, esito: 'CREATO', firId: esito.value.id }
     } catch (err) {
+      if (eRifiutoDellaCreazione(err)) {
+        // L'ultimo posto puo' averlo preso un'altra generazione di QUESTO ritiro.
+        const attivo = await this.firAttivo(tenantId, ritiroId)
+        if (attivo) return { ritiroId, esito: 'GIA_GENERATO', firId: attivo.id }
+        throw err
+      }
       if (err instanceof FirGiaGeneratoDalRitiroError) return this.giaGenerato(tenantId, ritiroId)
       if (err instanceof RitiroNonProgrammatoError)
         return errore(ritiroId, 'RITIRO_NON_PROGRAMMATO')
@@ -202,9 +278,13 @@ export class GeneraFirDaRitiriService {
     }
   }
 
+  private firAttivo(tenantId: string, ritiroId: string) {
+    return this.prisma.$transaction(tx => this.repo.firAttivo(tx, tenantId, ritiroId))
+  }
+
   /** Corsa persa contro un'altra generazione: il FIR vincitore c'è, lo si restituisce. */
   private async giaGenerato(tenantId: string, ritiroId: string): Promise<EsitoGenerazioneRiga> {
-    const attivo = await this.prisma.$transaction(tx => this.repo.firAttivo(tx, tenantId, ritiroId))
+    const attivo = await this.firAttivo(tenantId, ritiroId)
     // Se nel frattempo il FIR vincitore è stato annullato non c'è nulla da restituire: la
     // generazione si rilancia, qui non si inventa un esito.
     return attivo

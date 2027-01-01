@@ -97,7 +97,11 @@ function firModificato(versione: number): FIR {
 describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
   let app: INestApplication
   let modifica: { execute: jest.Mock }
-  let enforcement: { assertNotSuspended: jest.Mock; assertFirLimitNotReached: jest.Mock }
+  let enforcement: {
+    assertNotSuspended: jest.Mock
+    assertFirLimitNotReached: jest.Mock
+    controlloLimiteFir: jest.Mock
+  }
 
   // ADMIN del proprio studio (ruolo del token), che lavora nell'azienda del cliente.
   let conferma: { execute: jest.Mock }
@@ -120,6 +124,7 @@ describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
     enforcement = {
       assertNotSuspended: jest.fn().mockResolvedValue(undefined),
       assertFirLimitNotReached: jest.fn().mockResolvedValue(undefined),
+      controlloLimiteFir: jest.fn().mockResolvedValue(undefined),
     }
     const logger: any = {
       setContext: jest.fn(),
