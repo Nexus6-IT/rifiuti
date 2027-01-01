@@ -113,7 +113,7 @@ export async function eseguiCli(
     uscita.scrivi(`FIR importati senza codice: ${r.senzaCodice}`)
     for (const x of r.righe) {
       if (x.esito !== 'DA_COMPILARE' && x.esito !== 'COMPILATO')
-        uscita.scrivi(`${x.firNumber ?? x.firId} ${x.esito}`)
+        uscita.scrivi(`${x.firNumber ?? x.firId} ${x.esito}${x.causa ? ` ${x.causa}` : ''}`)
     }
     for (const [esito, n] of Object.entries(r.conteggi)) uscita.scrivi(`${esito}: ${n}`)
     if (erroreRapporto) {

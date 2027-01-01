@@ -38,6 +38,8 @@ export interface RigaCodice {
   readonly valorePrecedente: string | null
   /** Solo per cio' che si scrive (`DA_COMPILARE`) o si e' scritto (`COMPILATO`). */
   readonly valoreNuovo: string | null
+  /** Solo per `ERRORE`: codice Prisma/SQLSTATE o nome dell'errore, mai il messaggio. */
+  readonly causa?: string
 }
 
 /** `IN_CORSO` e' l'elenco salvato prima della prima scrittura. */
@@ -197,25 +199,46 @@ export async function completaCodiciFir(
 
     r.primaDiScrivere?.(rapporto('IN_CORSO'))
     let fermo = false
+    let databaseCaduto = false
     for (const [i, riga] of righe.entries()) {
       if (riga.esito !== 'DA_COMPILARE') continue
-      fermo ||= r.interrotto?.() ?? false
+      fermo ||= databaseCaduto || (r.interrotto?.() ?? false)
+      let causa: string | undefined
       let esito: EsitoCodice = 'NON_ELABORATO'
       if (!fermo) {
         try {
           esito = await prisma.$transaction((tx: Tx) =>
             compila(tx, r, riga.firId, record.get(vuoti[i].legacy_key)!)
           )
-        } catch {
-          // La transazione della riga e' annullata: si segnala e si prosegue.
+        } catch (e) {
+          // La transazione della riga e' annullata: si segnala e si prosegue, se il database c'e'.
           esito = 'ERRORE'
+          causa = causaDi(e)
+          databaseCaduto = !(await risponde(prisma))
         }
       }
-      righe[i] = { ...riga, esito, valoreNuovo: esito === 'COMPILATO' ? riga.valoreNuovo : null }
+      righe[i] = {
+        ...riga,
+        esito,
+        valoreNuovo: esito === 'COMPILATO' ? riga.valoreNuovo : null,
+        ...(causa && { causa }),
+      }
     }
+    fermo ||= databaseCaduto
     return rapporto(fermo ? 'INTERROTTO' : 'COMPLETATO')
   })
 }
+
+function causaDi(errore: unknown): string {
+  const e = errore as { code?: string; meta?: { code?: string }; name?: string }
+  return [e?.code, e?.meta?.code].filter(Boolean).join('/') || (e?.name ?? 'sconosciuta')
+}
+
+const risponde = (prisma: PrismaService): Promise<boolean> =>
+  prisma.$queryRaw`SELECT 1`.then(
+    () => true,
+    () => false
+  )
 
 async function compila(
   tx: Tx,

@@ -38,7 +38,7 @@ Rieseguirla non cambia cio' che ha gia' fatto.
 | `ANNULLATO` | annullato in locale o all'ente | no |
 | `GIA_COMPILATO` | compilato da altri durante il giro | no |
 | `NON_ELABORATO` | giro interrotto prima di questo FIR: rilanciare | no |
-| `ERRORE` | la transazione di quel FIR e' annullata: rilanciare e controllare | no |
+| `ERRORE` | la transazione di quel FIR e' annullata; `causa` = codice Prisma/SQLSTATE. Se il database non risponde il giro si ferma (`INTERROTTO`) | no |
 
 I FIR non compilati vanno classificati o lasciati tali con una decisione dell'azienda.
 

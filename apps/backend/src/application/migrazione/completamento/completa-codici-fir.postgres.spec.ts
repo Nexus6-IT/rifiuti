@@ -171,10 +171,15 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
   ]
 
   /** `prima(n)` gira prima della n-esima transazione: 0 e' la lettura, poi una per FIR scritto. */
-  const conAggancio = (prima: (n: number) => Promise<void> | void): PrismaService => {
+  const conAggancio = (
+    prima: (n: number) => Promise<void> | void,
+    databaseGiu: () => boolean = () => false
+  ): PrismaService => {
     let n = 0
     return new Proxy(app, {
       get(t, p) {
+        if (p === '$queryRaw' && databaseGiu())
+          return () => Promise.reject(new Error('connessione persa'))
         if (p === '$transaction')
           return async (fn: Parameters<PrismaService['$transaction']>[0]) => {
             await prima(n++)
@@ -447,5 +452,42 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     for (const n of ['A0001/26', 'A0002/26', 'A0003/26', 'A0013/26'])
       expect(u.out).toContain(`${n} TRASMESSO_RENTRI`)
     expect(u.out).toContain('COMPILATO: 1')
+  })
+
+  const guasto = (codice: string) =>
+    Object.assign(new Error('Mario Rossi, via Roma 1'), { code: codice })
+
+  it('un FIR in ERRORE dice la causa senza dati e gli altri proseguono', async () => {
+    const a = await importati()
+    const file = nuovoRapporto()
+    const prisma = conAggancio(n => {
+      if (n === 2) throw guasto('P2034')
+    })
+    const u = uscita()
+    expect(await eseguiCli(conRapporto(a.args, file), u.u, prisma)).toBe(1)
+    const r = await leggiRapporto(file)
+    expect(r).toMatchObject({ stato: 'COMPLETATO', conteggi: { COMPILATO: 4, ERRORE: 1 } })
+    expect(r.righe.find((x: any) => x.esito === 'ERRORE').causa).toBe('P2034')
+    expect(JSON.stringify([r, u])).not.toContain('Mario Rossi')
+    expect(u.out.join('\n')).toMatch(/ ERRORE P2034$/m)
+  })
+
+  it('se il database cade il giro si ferma: un solo ERRORE, il resto NON_ELABORATO', async () => {
+    const a = await importati()
+    const file = nuovoRapporto()
+    let giu = false
+    const prisma = conAggancio(
+      n => {
+        if (n === 2) giu = true
+        if (giu) throw guasto('P1001')
+      },
+      () => giu
+    )
+    expect(await eseguiCli(conRapporto(a.args, file), uscita().u, prisma)).toBe(1)
+    expect(await leggiRapporto(file)).toMatchObject({
+      stato: 'INTERROTTO',
+      conteggi: { COMPILATO: 1, ERRORE: 1, NON_ELABORATO: 3 },
+    })
+    expect(await audit(a.tenantId)).toHaveLength(1)
   })
 })
