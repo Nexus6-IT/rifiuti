@@ -33,7 +33,18 @@ describe('coordinate-comuni.csv', () => {
     expect(fuori).toEqual([])
   })
 
-  it('copre almeno il 99% dei comuni', () => {
-    expect(codici.length / codiciComuni.length).toBeGreaterThanOrEqual(0.99)
+  it('copre ogni comune di comuni.csv', () => {
+    const coperti = new Set(codici)
+    expect(codiciComuni.filter(c => !coperti.has(c))).toEqual([])
+  })
+
+  // Elenco ISTAT: Montecopiolo e Sassofeltrio sono in provincia di Rimini dal 17/06/2021. I codici
+  // precedenti restano: ci sono sedi, zone e anagrafiche che li usano.
+  it('ha i comuni passati a Rimini con il codice di oggi, senza togliere quello precedente', () => {
+    const comuni = new Map(leggi('comuni.csv').map(r => [r[0], [r[1], r[2]]]))
+    expect(comuni.get('099030')).toEqual(['Montecopiolo', 'RN'])
+    expect(comuni.get('099031')).toEqual(['Sassofeltrio', 'RN'])
+    expect(comuni.get('041033')).toEqual(['Montecopiolo', 'PU'])
+    expect(comuni.get('041060')).toEqual(['Sassofeltrio', 'PU'])
   })
 })

@@ -212,6 +212,28 @@ describe('ReferenceDataSeederService', () => {
     })
   })
 
+  it('comuni aggiunti al CSV dopo il primo seed: entrano all’avvio, senza aspettare il refresh mensile', async () => {
+    config.comuni.url = 'https://example/comuni.csv'
+    http.get.mockReturnValue(
+      of({ data: 'h\n058091;Roma;RM;H501;00100\n099030;Montecopiolo;RN;F478;61014\n' })
+    )
+    prisma.istatComune.count.mockResolvedValue(1)
+
+    await make().seedIfEmpty()
+
+    expect(prisma.istatComune.upsert).toHaveBeenCalledTimes(2)
+  })
+
+  it('comuni gia’ tutti presenti (anche codici superati in piu’): nessuna scrittura', async () => {
+    config.comuni.url = 'https://example/comuni.csv'
+    http.get.mockReturnValue(of({ data: 'h\n058091;Roma;RM;H501;00100\n' }))
+    prisma.istatComune.count.mockResolvedValue(2)
+
+    await make().seedIfEmpty()
+
+    expect(prisma.istatComune.upsert).not.toHaveBeenCalled()
+  })
+
   it('seedIfEmpty popola solo i dataset vuoti', async () => {
     prisma.atecoCode.count.mockResolvedValue(5) // ateco già popolato → skip
     config.ateco.url = 'https://example/ateco.csv'

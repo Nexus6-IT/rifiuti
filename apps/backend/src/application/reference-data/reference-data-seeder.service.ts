@@ -110,9 +110,23 @@ export class ReferenceDataSeederService implements OnModuleInit {
     if (counts.ateco === 0) await this.safe('ateco', () => this.seedAteco())
     if (counts.nazioni === 0) await this.safe('nazioni', () => this.seedNazioni())
     if (counts.province === 0) await this.safe('province', () => this.seedProvince())
-    if (counts.comuni === 0) await this.safe('comuni', () => this.seedComuni())
+    await this.completaComuni(counts.comuni)
     await this.completaCoordinateComuni(counts.coordinateComuni)
     if (counts.cer === 0) await this.safe('cer', () => this.seedCer())
+  }
+
+  /**
+   * Comuni: si completa anche una tabella con meno righe dei codici del CSV (comuni aggiunti dopo il
+   * primo seed). Le righe di codici superati restano: l'upsert non cancella.
+   */
+  private async completaComuni(attuali: number): Promise<void> {
+    try {
+      const righe = await this.fetchRows(this.config.comuni)
+      if (attuali >= new Set(righe.map(r => r[0])).size) return
+      await this.safe('comuni', () => this.upsertComuni(righe))
+    } catch (e: any) {
+      this.logger.warn(`Completamento dei comuni fallito: ${e.message}`)
+    }
   }
 
   /** Coordinate dei comuni: anche un seed interrotto a metà si completa, al primo avvio utile. */
@@ -228,7 +242,10 @@ export class ReferenceDataSeederService implements OnModuleInit {
   }
 
   async seedComuni(): Promise<number> {
-    const rows = await this.fetchRows(this.config.comuni)
+    return this.upsertComuni(await this.fetchRows(this.config.comuni))
+  }
+
+  private upsertComuni(rows: string[][]): Promise<number> {
     return this.upsertChunked(rows, r =>
       r[0]
         ? this.prisma.istatComune.upsert({
