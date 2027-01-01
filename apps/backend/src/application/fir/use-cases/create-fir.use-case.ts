@@ -243,7 +243,8 @@ export class CreateFIRUseCase {
     } catch {
       throw creazioneNonConfermata()
     }
-    if (letto?.tenantId !== fir.tenantId) throw creazioneConcorrente()
+    // Assente ora non prova che il commit non arrivi fra un istante: si invita a controllare.
+    if (letto?.tenantId !== fir.tenantId) throw creazioneNonConfermata()
     return letto
   }
 

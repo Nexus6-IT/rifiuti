@@ -753,13 +753,13 @@ describe('CreateFIRUseCase', () => {
       expect(await firRepository.findById(result.value.id)).toBe(result.value)
     })
 
-    it('il FIR non c’e’: 409 che invita a riprovare', async () => {
+    it('il FIR non c’e’: 409 che invita a controllare l’elenco', async () => {
       saveScaduto(false)
       await expect(
         useCase.execute(createValidCommand(), { primaDiScrivere })
       ).rejects.toMatchObject({
         status: 409,
-        message: expect.stringContaining('riprova tra qualche secondo'),
+        message: expect.stringContaining('controlla l’elenco'),
       })
     })
 
