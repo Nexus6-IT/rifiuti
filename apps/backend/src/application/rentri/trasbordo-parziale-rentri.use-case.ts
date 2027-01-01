@@ -734,6 +734,14 @@ export class TrasbordoParzialeRentriUseCase {
     // invia, `registraInvio` ferma la richiesta.
     const storico = riconciliazione.visto
     const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
+    // Sullo storico «visto»: con il compare-and-set di `registraInvio`, la stessa conferma non vale due volte
+    // neppure a prenotazione scaduta.
+    if (contesto.sostituisce && this.confermaGiaUsata(storico, contesto.sostituisce)) {
+      throw this.inVerifica(
+        `Questa conferma è già stata usata da un altro invio: il formulario figlio ${numeroFiglio} è stato creato ` +
+          "ma non dichiarato. Prima di usare «Riprova» controlla lo storico e i trasbordi presso l'ente."
+      )
+    }
     const confermato =
       this.verificaConferma(storico, numeroFiglio, riconciliazione, contesto, origine.id) ??
       contesto.sostituisce ??
@@ -1161,8 +1169,15 @@ export class TrasbordoParzialeRentriUseCase {
       const { aperto } = this.invioSenzaEsito(storico, numero)
       if (!aperto) continue
       // Gia' confermato da un invio successivo non rifiutato: la domanda ha avuto risposta.
-      const successivo = storico.find(r => tentativoSostituito(r) === aperto.id)
-      if (successivo && successivo.esito !== 'RIFIUTATA') continue
+      if (this.confermaGiaUsata(storico, aperto.id)) {
+        // Chi rimanda quella conferma ripete la richiesta gia' eseguita: non vale due volte.
+        if (comando.reinvioConfermato?.tentativo === aperto.id) {
+          throw this.inVerifica(
+            'Questa conferma è già stata usata da un altro invio del trasbordo parziale: controlla lo storico.'
+          )
+        }
+        continue
+      }
       const esame = await this.riconciliaInvioSenzaEsito(origine, tenantId, numero)
       if (esame.presente) {
         throw DomainException.businessRuleViolation(
@@ -1200,6 +1215,12 @@ export class TrasbordoParzialeRentriUseCase {
       tentativo,
     })
     return tentativo
+  }
+
+  /** Un invio successivo non rifiutato porta la traccia della conferma di quel tentativo (storico dal piu' recente). */
+  private confermaGiaUsata(storico: readonly EventoFirRentri[], tentativo: string): boolean {
+    const successivo = storico.find(r => tentativoSostituito(r) === tentativo)
+    return !!successivo && successivo.esito !== 'RIFIUTATA'
   }
 
   /** Un figlio non ancora dichiarato sull'origine blocca un nuovo trasbordo: si porta avanti quello. */

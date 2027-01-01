@@ -1144,6 +1144,46 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       })
     })
 
+    it('la stessa conferma ripetuta dopo un invio riuscito: 409, nessun altro figlio ne POST', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      await a.useCase.invia(comando({ reinvioConfermato: conferma }))
+      a.creaFiglio.execute.mockClear()
+      a.client.inviaTrasbordoParziale.mockClear()
+
+      const e = await errore(a, { reinvioConfermato: conferma })
+
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      expect(e.details).toContain('già stata usata')
+      nienteDiNuovo(a)
+    })
+
+    it('un altro usa la conferma mentre si crea il figlio: nessun secondo POST', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      const crea = a.creaFiglio.execute.getMockImplementation()!
+      a.creaFiglio.execute.mockImplementationOnce(async c => {
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: 'BCDFGH00070ZH' },
+          transazioneId: null,
+          esito: 'INVIATA',
+          dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.riga.id}. in invio`,
+          statoFormularioDopo: null,
+          utenteId: 'u2',
+        })
+        return crea(c)
+      })
+
+      const e = await errore(a, { reinvioConfermato: conferma })
+
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      expect(e.details).toContain('già stata usata')
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
     it('confermato e poi rifiutato con certezza: il vecchio tentativo resta aperto e si chiede ancora', async () => {
       const a = await conAnnullatoIncerto()
       const { conferma } = await errore(a)
