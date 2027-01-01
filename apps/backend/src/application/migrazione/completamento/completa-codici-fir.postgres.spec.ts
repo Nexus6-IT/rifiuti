@@ -408,4 +408,44 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     })
     expect((await codici(altra.tenantId))['A0013/26']).toBe('D15')
   })
+
+  it('un legame RENTRI fuori da firs.rentri_numero_fir esclude il FIR', async () => {
+    const a = await importati()
+    const prima = await firDi(a.tenantId)
+    const id = (n: string) => prima.get(n)!.id
+    await owner.rENTRISyncLog.create({
+      data: {
+        firId: id('A0001/26'),
+        tenantId: a.tenantId,
+        status: 'PENDING',
+        attempt: 1,
+        requestPayload: '{}',
+      },
+    })
+    await owner.rentriNumeroVidimato.create({
+      data: {
+        tenantId: a.tenantId,
+        numIscrSito: 'SITO',
+        codiceBlocco: 'BLOCCO',
+        progressivo: 1,
+        numeroFir: 'BLOCCO 000001 AA',
+        qrCodeBytes: 'x',
+        firId: id('A0002/26'),
+        dataVidimazione: new Date(),
+      },
+    })
+    await owner.firEventoRentri.create({
+      data: { tenantId: a.tenantId, firId: id('A0003/26'), operazione: 'PROVA', esito: 'INCERTA' },
+    })
+    await owner.fIR.update({
+      where: { id: id('A0013/26') },
+      data: { rentriNumeroFirProposto: 'ABCDE 000003 AA' },
+    })
+
+    const u = uscita()
+    expect(await eseguiCli(conRapporto(a.args), u.u, app)).toBe(0)
+    for (const n of ['A0001/26', 'A0002/26', 'A0003/26', 'A0013/26'])
+      expect(u.out).toContain(`${n} TRASMESSO_RENTRI`)
+    expect(u.out).toContain('COMPILATO: 1')
+  })
 })

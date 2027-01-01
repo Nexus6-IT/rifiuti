@@ -54,6 +54,34 @@ export interface RapportoCodici {
   readonly righe: readonly RigaCodice[]
 }
 
+/** Tabelle che legano un FIR a RENTRI per `fir_id`: una riga in una qualsiasi esclude il FIR. */
+const TABELLE_LEGAME_RENTRI = [
+  'rentri_numeri_vidimati',
+  'rentri_sync_logs',
+  'fir_allegati_rentri',
+  'fir_sessioni_firma_rentri',
+  'fir_eventi_rentri',
+  'fir_destinatari_successivi',
+  'fir_xfir_rentri',
+  'fir_copie_rentri',
+  'fir_trasmissioni_rentri',
+  'fir_copie_cartacee_rentri',
+  'rentri_copie_cartacee_differite',
+] as const
+
+/** Vero se `f` (la riga di `firs`) ha un qualsiasi legame con RENTRI, anche solo proposto o tentato. */
+const LEGAME_RENTRI = [
+  'f.rentri_numero_fir IS NOT NULL',
+  'f.rentri_numero_fir_proposto IS NOT NULL',
+  'f.rentri_stato_formulario IS NOT NULL',
+  'f.rentri_transazione_id IS NOT NULL',
+  'f.rentri_transazione_in_attesa IS NOT NULL',
+  "f.rentri_sync_status::text <> 'PENDING'",
+  'f.rentri_trasbordo_origine_fir_id IS NOT NULL',
+  'EXISTS (SELECT 1 FROM firs x WHERE x.rentri_trasbordo_origine_fir_id = f.id)',
+  ...TABELLE_LEGAME_RENTRI.map(t => `EXISTS (SELECT 1 FROM ${t} x WHERE x.fir_id = f.id)`),
+].join(' OR ')
+
 interface RigaFir {
   id: string
   legacy_key: string
@@ -73,9 +101,7 @@ async function leggiFir(tx: Tx, tenantId: string, firId?: string): Promise<RigaF
     SELECT f.id::text AS id, f.legacy_key, f.fir_number, f.status::text AS status,
            f.waste_operation_type::text AS operazione, f.waste_operation_code AS codice, f.versione,
            EXISTS (SELECT 1 FROM fir_signatures s WHERE s.fir_id = f.id) AS firmato,
-           (f.rentri_numero_fir IS NOT NULL OR f.rentri_stato_formulario IS NOT NULL
-             OR f.rentri_transazione_id IS NOT NULL OR f.rentri_transazione_in_attesa IS NOT NULL
-             OR f.rentri_sync_status::text <> 'PENDING') AS trasmesso,
+           (${LEGAME_RENTRI}) AS trasmesso,
            f.rentri_stato_formulario::text AS rentri_stato
       FROM firs f
      WHERE f.tenant_id = $1::uuid AND f.import_source = 'LEGACY'`

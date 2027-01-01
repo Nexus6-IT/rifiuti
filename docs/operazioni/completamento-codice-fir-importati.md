@@ -34,7 +34,7 @@ Rieseguirla non cambia cio' che ha gia' fatto.
 | `NON_NEL_PACCHETTO` | chiave legacy assente (pacchetto di un altro anno o ditta) | no |
 | `DISCORDANTE` | numero o recupero/smaltimento diversi dal pacchetto | no |
 | `FIRMATO` | ha firme: il loro hash descrive il documento com'era | no |
-| `TRASMESSO_RENTRI` | ha un legame con RENTRI | no |
+| `TRASMESSO_RENTRI` | ha un legame con RENTRI: numero (anche solo proposto), stato, transazione, sincronizzazione, trasbordo, o righe in vidimazione, log, eventi, firme remote, allegati, xFIR, copie, trasmissioni, destinatari successivi | no |
 | `ANNULLATO` | annullato in locale o all'ente | no |
 | `GIA_COMPILATO` | compilato da altri durante il giro | no |
 | `NON_ELABORATO` | giro interrotto prima di questo FIR: rilanciare | no |
@@ -92,9 +92,22 @@ UPDATE firs f SET waste_operation_code = NULL, versione = f.versione + 1, update
    AND f.tenant_id = '<uuid azienda>' AND f.id IN (<id COMPILATO>)
    AND f.waste_operation_code = a.metadata->>'codice'
    AND NOT EXISTS (SELECT 1 FROM fir_signatures s WHERE s.fir_id = f.id)
-   AND f.rentri_numero_fir IS NULL AND f.rentri_stato_formulario IS NULL
+   AND f.rentri_numero_fir IS NULL AND f.rentri_numero_fir_proposto IS NULL
+   AND f.rentri_stato_formulario IS NULL AND f.rentri_sync_status = 'PENDING'
    AND f.rentri_transazione_id IS NULL AND f.rentri_transazione_in_attesa IS NULL
-   AND f.rentri_sync_status = 'PENDING';
+   AND f.rentri_trasbordo_origine_fir_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM firs x WHERE x.rentri_trasbordo_origine_fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM rentri_numeri_vidimati x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM rentri_sync_logs x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_allegati_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_sessioni_firma_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_eventi_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_destinatari_successivi x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_xfir_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_copie_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_trasmissioni_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM fir_copie_cartacee_rentri x WHERE x.fir_id = f.id)
+   AND NOT EXISTS (SELECT 1 FROM rentri_copie_cartacee_differite x WHERE x.fir_id = f.id);
 COMMIT;
 ```
 
