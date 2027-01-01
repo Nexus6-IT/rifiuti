@@ -569,6 +569,47 @@ describe('P8 — nuovo destinatario contro la fake RENTRI (in-process)', () => {
     }
   }, 60000)
 
+  it('risposta persa prima dell ente e finestra passata: l invio chiede, confermato un solo destinatario nella fake', async () => {
+    const tenantId = 'tenant-oracolo-p8-persa'
+    const numeroFir = 'BCDFGH00097ZH'
+    const { fir, client, nuovo, eventi, destinatari } = await preparaMittente(
+      numeroFir,
+      tenantId,
+      'RespintoAccettatoParzialmente'
+    )
+    const completatore = avviaCompletatore()
+    // Il POST non arriva all'ente.
+    const invia = jest
+      .spyOn(client, 'inviaNuovoDestinatario')
+      .mockRejectedValueOnce(
+        new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA', undefined, 'nuovo destinatario')
+      )
+    const comando = { firId: fir.id, tenantId, destinatarioId: DEST_ID }
+
+    try {
+      await expect(nuovo.invia(comando)).rejects.toMatchObject({
+        metadata: { rule: 'NUOVO_DESTINATARIO_ESITO_INCERTO' },
+      })
+      await expect(nuovo.invia(comando)).rejects.toMatchObject({
+        metadata: { rule: 'NUOVO_DESTINATARIO_IN_VERIFICA' },
+      })
+      for (const e of eventi.righe) e.createdAt = new Date(Date.now() - 60 * 60 * 1000)
+
+      const domanda = await nuovo.invia(comando).catch(e => e)
+      expect(domanda.metadata.rule).toBe('NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE')
+      expect(invia).toHaveBeenCalledTimes(1)
+
+      await nuovo.invia({ ...comando, reinvioConfermato: domanda.metadata.conferma })
+
+      expect(invia).toHaveBeenCalledTimes(2)
+      const det = (await client.leggiFormulario(tenantId, numeroFir)) as any
+      expect(det.dati_destinazioni_successive).toHaveLength(1)
+      expect(destinatari.righe).toHaveLength(1)
+    } finally {
+      completatore.ferma()
+    }
+  }, 60000)
+
   it('il reset presso l ente toglie il destinatario non firmato: torna RespintoAccettatoParzialmente e se ne puo indicare un altro', async () => {
     const tenantId = 'tenant-oracolo-p8-reset'
     const numeroFir = 'BCDFGH00096ZH'

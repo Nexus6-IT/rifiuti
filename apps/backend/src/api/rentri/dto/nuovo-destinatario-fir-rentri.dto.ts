@@ -1,5 +1,7 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator'
+import { Type } from 'class-transformer'
+import { IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ReinvioConfermatoDto } from './reinvio-confermato.dto'
 
 /**
  * Corpo di `POST rentri/fir/:id/destinatario-successivo` (FIR in viaggio, P8). Il soggetto che invia NON si riceve:
@@ -17,6 +19,16 @@ export class NuovoDestinatarioFirRentriDto {
   @IsOptional()
   @IsUUID('all', { message: 'La sede del destinatario non è valida.' })
   sedeId?: string
+
+  @ApiPropertyOptional({
+    type: ReinvioConfermatoDto,
+    description:
+      'Solo dopo un 409 NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE: il suo details.conferma.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ReinvioConfermatoDto)
+  reinvioConfermato?: ReinvioConfermatoDto
 
   @ApiPropertyOptional({ description: 'Id di correlazione per tracciare la richiesta nei log' })
   @IsOptional()

@@ -834,6 +834,10 @@ digitale gia' restituita con accettazione totale, l'operazione non e' consentita
 coincidere con quello di partenza o con uno precedente; `FirmaAccettazioneSuccessiva` e' dedotta dal NOME dello
 stato.
 
+Esito incerto sull'invio: secondo §8.4 «Reinvio dopo un invio senza esito». `dati_firma` non e' nel contratto,
+quindi WasteFlow riconosce il destinatario dal solo identificativo, fra le voci in piu' rispetto a quelle che ha
+registrato (anche non ultima). Ipotesi: l'ente aggiunge le voci in coda e non le riordina.
+
 Da chiedere alla demo: lo stato dopo la firma dei dati del nuovo destinatario (qui `InserimentoAccettazione`, ipotesi
 dedotta); chi firma davvero quando a indicarlo e' il produttore; se la firma dei dati e quella dell'accettazione
 successiva siano due firme distinte (qui si'); cosa mostra il dettaglio per un destinatario successivo.

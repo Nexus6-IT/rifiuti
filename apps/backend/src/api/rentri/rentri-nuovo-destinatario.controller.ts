@@ -58,6 +58,8 @@ const RULE_CONFLITTO = new Set([
   'NUOVO_DESTINATARIO_DA_FIRMARE',
   'NUOVO_DESTINATARIO_DI_ALTRO_SOGGETTO',
   'NUOVO_DESTINATARIO_IN_VERIFICA',
+  'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+  'NUOVO_DESTINATARIO_GIA_REGISTRATO',
   // Esito ignoto: uno stato da verificare, mai un 500 generico.
   'NUOVO_DESTINATARIO_ESITO_INCERTO',
   'FIRMA_DESTINATARIO_SUCCESSIVO_NON_DISPONIBILE',
@@ -116,7 +118,7 @@ export class RentriNuovoDestinatarioController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, NUOVO_DESTINATARIO_SOGGETTO_NON_NEL_FIR, NUOVO_DESTINATARIO_DA_FIRMARE, NUOVO_DESTINATARIO_DI_ALTRO_SOGGETTO, NUOVO_DESTINATARIO_IN_VERIFICA, NUOVO_DESTINATARIO_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, NUOVO_DESTINATARIO_SOGGETTO_NON_NEL_FIR, NUOVO_DESTINATARIO_DA_FIRMARE, NUOVO_DESTINATARIO_DI_ALTRO_SOGGETTO, NUOVO_DESTINATARIO_IN_VERIFICA, NUOVO_DESTINATARIO_ESITO_INCERTO, NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), NUOVO_DESTINATARIO_GIA_REGISTRATO o SESSIONE_FIRMA_IN_CORSO',
   })
   async indicaNuovoDestinatario(
     @Param('id') firId: string,
@@ -134,6 +136,7 @@ export class RentriNuovoDestinatarioController {
         tenantId,
         destinatarioId: dto.destinatarioId,
         sedeId: dto.sedeId,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
@@ -269,6 +272,7 @@ export class RentriNuovoDestinatarioController {
           codice: rule,
           error: rule,
           message: error.metadata?.details ?? error.message,
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
       if (rule && RULE_VALIDAZIONE.has(rule)) {
