@@ -5463,6 +5463,7 @@ describe('FirDetailComponent', () => {
   describe('Domanda prima di un reinvio', () => {
     const firLegato: FIR = {
       ...baseFIR,
+      rifiuto: { ...baseFIR.rifiuto, quantita: 100, unitaMisura: 'kg' },
       rentriSyncStatus: 'SYNCED',
       rentriNumeroFir: 'RENTRI-000777',
     }
@@ -5559,7 +5560,28 @@ describe('FirDetailComponent', () => {
         primoInvio: (): unknown[] => ['fir-1', 'fir-figlio'],
         conConferma: (c: object): unknown[] => ['fir-1', 'fir-figlio', { reinvioConfermato: c }],
       },
+      {
+        nome: 'primo invio del trasbordo parziale',
+        metodo: 'dichiaraTrasbordoParziale' as const,
+        codice: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+        dialog: 'parzialeDialogVisible',
+        campo: 'tpCausale',
+        prepara: () => {
+          component.apriDialogTrasbordoParziale(firLegato)
+          component['tpTrasportatoreId'] = 'tr-1'
+          component['tpQuantita'] = 40
+          component['tpCausale'] = 'Guasto al mezzo'
+        },
+        cambia: () => (component['tpCausale'] = 'Altra causale'),
+        invia: () => component.confermaTrasbordoParziale(),
+        primoInvio: (): unknown[] => ['fir-1', parziale()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...parziale(), reinvioConfermato: c }],
+      },
     ]
+
+    function parziale() {
+      return { trasportatoreId: 'tr-1', quantitaTrasbordata: 40, causale: 'Guasto al mezzo' }
+    }
 
     function sosta() {
       return {

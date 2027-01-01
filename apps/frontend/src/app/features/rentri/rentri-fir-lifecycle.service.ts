@@ -271,6 +271,7 @@ export interface DatiTrasbordoParziale {
   conducenteCognome?: string
   targaRimorchio?: string
   percorso?: string
+  reinvioConfermato?: ConfermaReinvio
 }
 
 /** Esito di `POST /rentri/fir/:id/trasbordo-parziale` e della ripresa («Riprova») del figlio. */
