@@ -29,6 +29,7 @@ import {
   tentativoSostituito,
   vociIlleggibili,
   invioAperto,
+  quandoSiPotraDecidere,
   motivoRifiutoCerto,
   oraDiRiprova,
 } from './reinvio-da-confermare'
@@ -1005,7 +1006,8 @@ export class TrasbordoParzialeRentriUseCase {
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
-        "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+        "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(aperto as EventoFirRentri)
       )
     }
 

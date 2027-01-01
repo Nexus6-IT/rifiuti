@@ -696,6 +696,12 @@ describe('TrasbordoTotaleRentriUseCase', () => {
         metadata: expect.objectContaining({ rule }),
       })
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+      if (rule.endsWith('IN_VERIFICA')) {
+        const errore = await a.useCase.invia(comando()).catch(e => e)
+        expect(errore.metadata.details).toMatch(
+          /dal \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} potrai confermare/
+        )
+      }
     })
 
     it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {

@@ -311,6 +311,15 @@ export function vociIlleggibili(dati: unknown, lette: number): number {
   return Array.isArray(dati) ? dati.length - lette : 0
 }
 
+/** In coda al messaggio «ancora in elaborazione»: da quando la persona potra' decidere. */
+export function quandoSiPotraDecidere(tentativo: EventoFirRentri): string {
+  const fine = tentativo.createdAt.getTime() + ATTESA_MASSIMA_ELABORAZIONE_MS
+  return (
+    ` Se resta così, dal ${dataOraItaliana(new Date(Math.ceil(fine / 60_000) * 60_000))} ` +
+    'potrai confermare un nuovo invio.'
+  )
+}
+
 /** Senza una conferma valida per quel tentativo e quell'elenco solleva la domanda; restituisce il tentativo. */
 export function esigiConferma(
   domanda: Omit<Parameters<typeof domandaDiReinvio>[0], 'pressoEnte'> & {

@@ -23,6 +23,7 @@ import {
   esaminaTransazione,
   esigiConferma,
   invioAperto,
+  quandoSiPotraDecidere,
   IdentitaInvio,
   tentativiDaRiconciliare,
   vociIlleggibili,
@@ -694,7 +695,8 @@ export class AnnotazioneRentriUseCase {
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
-        "L'ultima annotazione inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+        "L'ultima annotazione inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
       )
     }
     if (!esame && altri.length === 0) return {}
