@@ -97,7 +97,7 @@ interface RigaFir {
   rentri_stato: string | null
 }
 
-/** Con `firId` legge quella sola riga e la blocca. */
+/** Con `firId` legge quella sola riga. Il lock va preso PRIMA, con un'istruzione a se' (v. `compila`). */
 async function leggiFir(tx: Tx, tenantId: string, firId?: string): Promise<RigaFir[]> {
   const select = `
     SELECT f.id::text AS id, f.legacy_key, f.fir_number, f.status::text AS status,
@@ -113,7 +113,7 @@ async function leggiFir(tx: Tx, tenantId: string, firId?: string): Promise<RigaF
         tenantId
       )
     : await tx.$queryRawUnsafe<RigaFir[]>(
-        `${select} AND f.id = $2::uuid FOR NO KEY UPDATE OF f`,
+        `${select} AND f.id = $2::uuid`,
         tenantId,
         firId
       )
@@ -246,6 +246,11 @@ async function compila(
   firId: string,
   record: RecordFir
 ): Promise<EsitoCodice> {
+  // Due istruzioni: in READ COMMITTED, dopo l'attesa del lock le sottoquery della STESSA istruzione
+  // vedono ancora lo snapshot di prima, e una firma chiusa nel frattempo non si vedrebbe.
+  await tx.$queryRaw`
+    SELECT id FROM firs WHERE id = ${firId}::uuid AND tenant_id = ${r.tenantId}::uuid
+    FOR NO KEY UPDATE`
   const [f] = await leggiFir(tx, r.tenantId, firId)
   if (!f || (f.codice ?? '').trim() !== '') return 'GIA_COMPILATO'
   const esito = decidi(f, record)

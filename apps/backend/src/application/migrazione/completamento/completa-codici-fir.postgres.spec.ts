@@ -173,6 +173,65 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     file,
   ]
 
+  /** L'SQL di annullamento del runbook, lanciato come in psql col ruolo applicativo. */
+  async function annulla(tenantId: string, ids: string[]) {
+    const runbook = await readFile(
+      join(__dirname, '../../../../../../docs/operazioni/completamento-codice-fir-importati.md'),
+      'utf8'
+    )
+    const blocco = /## Come si annulla[\s\S]*?```sql\n([\s\S]*?)```/.exec(runbook)![1]
+    const istruzioni = blocco
+      .replace(/--.*$/gm, '')
+      .replaceAll('<uuid azienda>', tenantId)
+      .replaceAll('<id COMPILATO>', ids.map(x => `'${x}'`).join(', '))
+      .split(';')
+      .map(x => x.trim())
+      .filter(x => x !== '' && !/^(BEGIN|COMMIT)$/i.test(x))
+    await app.$transaction(async tx => {
+      for (const x of istruzioni) await tx.$executeRawUnsafe(x)
+    })
+  }
+
+  /**
+   * Un'altra transazione blocca il FIR, fa `scrivi` e fa COMMIT solo quando `azione` risulta ferma
+   * su quel lock (`pg_blocking_pids`): la gara e' sempre la stessa.
+   */
+  async function inGara<T>(
+    firId: string,
+    scrivi: (tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<unknown>,
+    azione: () => Promise<T>
+  ): Promise<T> {
+    let inCorso: Promise<T> | undefined
+    await owner.$transaction(
+      async tx => {
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        await tx.$queryRaw`SELECT id FROM firs WHERE id = ${firId}::uuid FOR NO KEY UPDATE`
+        await scrivi(tx)
+        inCorso = azione()
+        for (let i = 0; ; i++) {
+          const [{ n }] = await owner.$queryRaw<Array<{ n: bigint }>>`
+            SELECT count(*)::bigint AS n FROM pg_stat_activity
+             WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
+          if (n > 0) break
+          if (i > 500) throw new Error('nessuno in attesa del lock')
+        }
+      },
+      { timeout: 20_000 }
+    )
+    return await inCorso!
+  }
+
+  const firma = (firId: string, tenantId: string, userId: string) => ({
+    firId,
+    tenantId,
+    userId,
+    role: 'PRODUTTORE',
+    signedAt: new Date(),
+    signatureValue: 'x',
+    certificateHash: 'x',
+    documentHash: 'x',
+  })
+
   /** `prima(n)` gira prima della n-esima transazione: 0 e' la lettura, poi una per FIR scritto. */
   const conAggancio = (
     prima: (n: number) => Promise<void> | void,
@@ -386,25 +445,10 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
       data: { rentriNumeroFir: 'ABCDE 000002 AA' },
     })
 
-    const runbook = await readFile(
-      join(__dirname, '../../../../../../docs/operazioni/completamento-codice-fir-importati.md'),
-      'utf8'
-    )
-    const blocco = /## Come si annulla[\s\S]*?```sql\n([\s\S]*?)```/.exec(runbook)![1]
     const compilati = (await leggiRapporto(file)).righe
       .filter((r: any) => r.esito === 'COMPILATO')
-      .map((r: any) => `'${r.firId}'`)
-    // Come lo lancia psql col ruolo applicativo: una istruzione alla volta, nella transazione.
-    const istruzioni = blocco
-      .replace(/--.*$/gm, '')
-      .replaceAll('<uuid azienda>', a.tenantId)
-      .replaceAll('<id COMPILATO>', compilati.join(', '))
-      .split(';')
-      .map(x => x.trim())
-      .filter(x => x !== '' && !/^(BEGIN|COMMIT)$/i.test(x))
-    await app.$transaction(async tx => {
-      for (const x of istruzioni) await tx.$executeRawUnsafe(x)
-    })
+      .map((r: any) => r.firId)
+    await annulla(a.tenantId, compilati)
 
     expect(await codici(a.tenantId)).toEqual({
       'A0001/26': 'D9',
@@ -545,4 +589,48 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     },
     60_000
   )
+
+  it.each(['FIRMATO', 'TRASMESSO_RENTRI'])(
+    'cio che si chiude mentre la CLI aspetta il lock si vede: %s, FIR invariato',
+    async esito => {
+      const a = await importati()
+      const prima = (await firDi(a.tenantId)).get('A0001/26')!
+      const u = uscita()
+
+      await inGara(
+        prima.id,
+        tx =>
+          esito === 'FIRMATO'
+            ? tx.fIRSignature.create({ data: firma(prima.id, a.tenantId, a.userId) })
+            : tx.rENTRISyncLog.create({
+                data: {
+                  firId: prima.id,
+                  tenantId: a.tenantId,
+                  status: 'PENDING',
+                  attempt: 1,
+                  requestPayload: '{}',
+                },
+              }),
+        () => eseguiCli(conRapporto(a.args), u.u, app)
+      )
+
+      expect(u.out).toContain(`A0001/26 ${esito}`)
+      expect((await codici(a.tenantId))['A0001/26']).toBeNull()
+      expect((await firDi(a.tenantId)).get('A0001/26')!.versione).toBe(prima.versione)
+    }
+  )
+
+  it('l annullamento non tocca un FIR firmato mentre aspettava il lock', async () => {
+    const a = await importati()
+    expect(await eseguiCli(conRapporto(a.args), uscita().u, app)).toBe(0)
+    const id = (await firDi(a.tenantId)).get('A0001/26')!.id
+
+    await inGara(
+      id,
+      tx => tx.fIRSignature.create({ data: firma(id, a.tenantId, a.userId) }),
+      () => annulla(a.tenantId, [id])
+    )
+
+    expect((await codici(a.tenantId))['A0001/26']).toBe('D1')
+  })
 })

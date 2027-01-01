@@ -85,6 +85,8 @@ frattempo non e' stato firmato ne' legato a RENTRI. Col ruolo applicativo, in `p
 BEGIN;
 -- senza l'azienda attiva la RLS fa aggiornare 0 righe
 SELECT set_config('app.tenant_id', '<uuid azienda>', true);
+-- prima il lock, in un'istruzione a se': cosi' l'UPDATE vede le firme chiuse durante l'attesa
+SELECT id FROM firs WHERE tenant_id = '<uuid azienda>' AND id IN (<id COMPILATO>) FOR NO KEY UPDATE;
 UPDATE firs f SET waste_operation_code = NULL, versione = f.versione + 1, updated_at = now()
   FROM activity_logs a
  WHERE a.tenant_id = f.tenant_id AND a.fir_id = f.id
