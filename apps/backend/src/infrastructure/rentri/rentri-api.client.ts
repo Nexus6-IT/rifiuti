@@ -9,12 +9,13 @@ import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
 import { RentriAuthService } from './rentri-auth.service'
 import { RentriSignatureService } from './rentri-signature.service'
-import { gestisciRispostaErroreRentri, attendiMs, RentriApiError } from './rentri-http-resilienza'
+import { gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import type { ServizioRentri } from '../../domain/rentri/continuita/codici'
 import type { StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
+import { segnaRichiestaNonPartita } from './esito-incerto.error'
 
 /**
  * Errori sollevati dalla chiamata `httpService.post` stessa (richiesta
@@ -886,11 +887,10 @@ export class RENTRIApiClient {
     try {
       esito = await this.attendiEsito(tenantId, transazioneId, opzioni)
     } catch (errore) {
-      // Annotazione: l'ente ha la transazione ma l'esito non e' arrivato (polling esaurito, rete). Si porta
-      // l'identificativo nell'errore incerto, cosi' la riconciliazione ne interroga lo stato. Un rifiuto
-      // definitivo (4xx non ritentabile) resta tale.
-      const definitivo = errore instanceof RentriApiError && !errore.retryable
-      if (oggettoNonIdempotente && !definitivo) {
+      // L'ente ha accettato la POST e ha la transazione: qualunque errore da qui (polling esaurito, rete, anche un
+      // 403 su /status) non dice che l'operazione manchi. L'identificativo va nell'errore incerto, cosi' la
+      // riconciliazione ne interroga lo stato.
+      if (oggettoNonIdempotente) {
         throw new TrasmissioneRentriIncertaError(
           'ESITO_NON_DISPONIBILE',
           undefined,
@@ -1777,12 +1777,16 @@ export class RENTRIApiClient {
   ): Promise<AxiosResponse> {
     const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
     for (let tentativo = 1; tentativo <= RENTRIApiClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
+      let avviata = false
       try {
         // R5 Task 2: il limitatore protegge QUESTO tentativo, non l'intera
         // operazione — v. commento di `conRateLimiter`.
         return await this.conRateLimiter(
           tenantEffettivo,
-          azione,
+          () => {
+            avviata = true
+            return azione()
+          },
           contesto.startsWith('/ca-rentri') ? 'CA_RENTRI' : 'FORMULARI'
         )
       } catch (error: any) {
@@ -1802,8 +1806,9 @@ export class RENTRIApiClient {
             throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA', undefined, opzioni.oggetto)
           }
           // Nessuna risposta HTTP riconoscibile (es. timeout, errore di rete):
-          // comportamento preesistente, invariato.
-          throw error
+          // comportamento preesistente, invariato. Se la chiamata non e' nemmeno
+          // iniziata (limitatore), chi scrive lo deve sapere: non e' un esito incerto.
+          throw opzioni?.creazione && !avviata ? segnaRichiestaNonPartita(error) : error
         }
 
         // Creazione: un 5xx non prova che il FIR non sia stato registrato.
@@ -1834,8 +1839,15 @@ export class RENTRIApiClient {
 
     // Stesso tenant effettivo per Bearer e firma di integrità.
     const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
-    const authorization = await this.auth.creaAuthorizationHeader(tenantEffettivo)
-    const integrityHeaders = await this.signature.buildIntegrityHeaders(rawBody, tenantEffettivo)
+    let authorization: string
+    let integrityHeaders: Awaited<ReturnType<typeof this.signature.buildIntegrityHeaders>>
+    try {
+      authorization = await this.auth.creaAuthorizationHeader(tenantEffettivo)
+      integrityHeaders = await this.signature.buildIntegrityHeaders(rawBody, tenantEffettivo)
+    } catch (errore) {
+      // Certificato o firma: la richiesta non e' partita.
+      throw segnaRichiestaNonPartita(errore)
+    }
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: authorization,

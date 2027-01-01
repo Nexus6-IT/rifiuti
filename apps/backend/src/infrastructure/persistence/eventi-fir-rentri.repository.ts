@@ -26,6 +26,23 @@ function aDominio(r: Riga): EventoFirRentri {
   }
 }
 
+function datiRiga(evento: NuovoEventoFirRentri) {
+  return {
+    tenantId: evento.tenantId,
+    firId: evento.firId,
+    operazione: evento.operazione,
+    payload:
+      evento.payload === null || evento.payload === undefined
+        ? Prisma.DbNull
+        : (evento.payload as Prisma.InputJsonValue),
+    transazioneId: evento.transazioneId,
+    esito: evento.esito,
+    dettaglioEnte: evento.dettaglioEnte,
+    statoFormularioDopo: evento.statoFormularioDopo as never,
+    utenteId: evento.utenteId,
+  }
+}
+
 /** Persistenza Prisma dello storico del viaggio; ogni query filtra anche per tenant (oltre alla RLS). */
 @Injectable()
 export class EventiFirRentriRepository extends IEventiFirRentriRepository {
@@ -34,23 +51,27 @@ export class EventiFirRentriRepository extends IEventiFirRentriRepository {
   }
 
   async registra(evento: NuovoEventoFirRentri): Promise<EventoFirRentri> {
-    const r = await this.prisma.firEventoRentri.create({
-      data: {
-        tenantId: evento.tenantId,
-        firId: evento.firId,
-        operazione: evento.operazione,
-        payload:
-          evento.payload === null || evento.payload === undefined
-            ? Prisma.DbNull
-            : (evento.payload as Prisma.InputJsonValue),
-        transazioneId: evento.transazioneId,
-        esito: evento.esito,
-        dettaglioEnte: evento.dettaglioEnte,
-        statoFormularioDopo: evento.statoFormularioDopo as never,
-        utenteId: evento.utenteId,
-      },
+    return aDominio(await this.prisma.firEventoRentri.create({ data: datiRiga(evento) }))
+  }
+
+  async registraInvio(
+    evento: NuovoEventoFirRentri,
+    ultimoInvioVisto: string | null
+  ): Promise<EventoFirRentri | null> {
+    const { tenantId, firId, operazione } = evento
+    return this.prisma.$transaction(async tx => {
+      const bloccato = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM firs WHERE id = ${firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      if (bloccato.length === 0) return null
+      const ultimo = await tx.firEventoRentri.findFirst({
+        where: { tenantId, firId, operazione },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      })
+      if ((ultimo?.id ?? null) !== ultimoInvioVisto) return null
+      return aDominio(await tx.firEventoRentri.create({ data: datiRiga(evento) }))
     })
-    return aDominio(r)
   }
 
   async elenca(tenantId: string, firId: string, limite = 200): Promise<EventoFirRentri[]> {
