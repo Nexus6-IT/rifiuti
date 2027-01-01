@@ -349,4 +349,63 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     // il piano resta, anche dopo il rapporto finale
     expect(await leggiRapporto(`${file}.piano`)).toMatchObject({ stato: 'IN_CORSO' })
   })
+
+  it('l SQL di annullamento del runbook azzera solo cio che il CLI ha scritto ed e ancora intatto', async () => {
+    const a = await importati()
+    const altra = await importati()
+    const u = uscita()
+    const file = nuovoRapporto()
+    expect(await eseguiCli(conRapporto(a.args, file), u.u, app)).toBe(0)
+    expect(await eseguiCli(conRapporto(altra.args), uscita().u, app)).toBe(0)
+    const prima = await firDi(a.tenantId)
+    const id = (n: string) => prima.get(n)!.id
+    // nel frattempo: uno corretto a mano, uno firmato, uno trasmesso
+    await owner.fIR.update({ where: { id: id('A0001/26') }, data: { wasteOperationCode: 'D9' } })
+    await owner.fIRSignature.create({
+      data: {
+        firId: id('A0002/26'),
+        tenantId: a.tenantId,
+        userId: a.userId,
+        role: 'PRODUTTORE',
+        signedAt: new Date(),
+        signatureValue: 'x',
+        certificateHash: 'x',
+        documentHash: 'x',
+      },
+    })
+    await owner.fIR.update({
+      where: { id: id('A0003/26') },
+      data: { rentriNumeroFir: 'ABCDE 000002 AA' },
+    })
+
+    const runbook = await readFile(
+      join(__dirname, '../../../../../../docs/operazioni/completamento-codice-fir-importati.md'),
+      'utf8'
+    )
+    const blocco = /## Come si annulla[\s\S]*?```sql\n([\s\S]*?)```/.exec(runbook)![1]
+    const compilati = (await leggiRapporto(file)).righe
+      .filter((r: any) => r.esito === 'COMPILATO')
+      .map((r: any) => `'${r.firId}'`)
+    // Come lo lancia psql col ruolo applicativo: una istruzione alla volta, nella transazione.
+    const istruzioni = blocco
+      .replace(/--.*$/gm, '')
+      .replaceAll('<uuid azienda>', a.tenantId)
+      .replaceAll('<id COMPILATO>', compilati.join(', '))
+      .split(';')
+      .map(x => x.trim())
+      .filter(x => x !== '' && !/^(BEGIN|COMMIT)$/i.test(x))
+    await app.$transaction(async tx => {
+      for (const x of istruzioni) await tx.$executeRawUnsafe(x)
+    })
+
+    expect(await codici(a.tenantId)).toEqual({
+      'A0001/26': 'D9',
+      'A0002/26': 'R13',
+      'A0003/26': 'R3',
+      'A0012/26': null,
+      'A0013/26': null,
+      'A0015/26': null,
+    })
+    expect((await codici(altra.tenantId))['A0013/26']).toBe('D15')
+  })
 })

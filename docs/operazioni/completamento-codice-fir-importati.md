@@ -77,12 +77,29 @@ rifiutato; 64 uso o ruolo errato, o rapporto non scrivibile (nulla di modificato
 
 ## Come si annulla
 
-I FIR toccati sono quelli `COMPILATO` del rapporto (e dell'audit): prima avevano il codice vuoto.
+Solo con l'approvazione scritta di Graziano. Gli id sono quelli `COMPILATO` del rapporto (o dell'audit). Si
+azzera il codice soltanto se il FIR e' di quell'azienda, ha ancora il valore scritto dalla CLI e nel
+frattempo non e' stato firmato ne' legato a RENTRI. Col ruolo applicativo, in `psql`:
 
 ```sql
-UPDATE firs SET waste_operation_code = NULL, versione = versione + 1, updated_at = now()
- WHERE tenant_id = '<uuid azienda>' AND id IN (<id COMPILATO>);
+BEGIN;
+-- senza l'azienda attiva la RLS fa aggiornare 0 righe
+SELECT set_config('app.tenant_id', '<uuid azienda>', true);
+UPDATE firs f SET waste_operation_code = NULL, versione = f.versione + 1, updated_at = now()
+  FROM activity_logs a
+ WHERE a.tenant_id = f.tenant_id AND a.fir_id = f.id
+   AND a.action = 'FIR_CODICE_OPERAZIONE_COMPLETATO'
+   AND f.tenant_id = '<uuid azienda>' AND f.id IN (<id COMPILATO>)
+   AND f.waste_operation_code = a.metadata->>'codice'
+   AND NOT EXISTS (SELECT 1 FROM fir_signatures s WHERE s.fir_id = f.id)
+   AND f.rentri_numero_fir IS NULL AND f.rentri_stato_formulario IS NULL
+   AND f.rentri_transazione_id IS NULL AND f.rentri_transazione_in_attesa IS NULL
+   AND f.rentri_sync_status = 'PENDING';
+COMMIT;
 ```
+
+Prima di `COMMIT` controllare il numero di righe di `UPDATE`: deve essere quello atteso. Quelle in meno sono
+FIR cambiati nel frattempo, che si lasciano come sono. Se il numero non torna, `ROLLBACK`.
 
 ## Dopo
 
