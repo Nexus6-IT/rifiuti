@@ -15,6 +15,16 @@ export class EventiFirRentriInMemoria extends IEventiFirRentriRepository {
     return riga
   }
 
+  async registraInvio(
+    evento: NuovoEventoFirRentri,
+    ultimoInvioVisto: string | null
+  ): Promise<EventoFirRentri | null> {
+    const ultimo = (await this.elenca(evento.tenantId, evento.firId)).find(
+      r => r.operazione === evento.operazione
+    )
+    return (ultimo?.id ?? null) === ultimoInvioVisto ? this.registra(evento) : null
+  }
+
   async elenca(tenantId: string, firId: string, limite = 200): Promise<EventoFirRentri[]> {
     return this.righe
       .filter(r => r.tenantId === tenantId && r.firId === firId)

@@ -1,4 +1,12 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import {
+  Component,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  WritableSignal,
+  ElementRef,
+} from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterModule } from '@angular/router'
@@ -68,12 +76,18 @@ import {
   ANNOTAZIONE_RENTRI_MAX,
   LUOGO_SOSTA_RENTRI_MAX,
   SessioneFirmaInAttesa,
+  ConfermaReinvio,
+  DatiSostaTecnica,
+  DatiTrasbordoTotale,
+  DatiNuovoDestinatario,
+  DatiTrasbordoParziale,
 } from '../rentri/rentri-fir-lifecycle.service'
 import {
   CredenzialiPersonaService,
   MiaCredenzialeFirma,
 } from '../rentri/credenziali-persona.service'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
+import { sha256Hex } from '../../shared/utils/sha256'
 
 /** Limite di dimensione dell'allegato (byte), replica lato UI del vincolo del
  * contratto (`DatiAllegatoModel.contenuto`, 1 MB) — difesa aggiuntiva,
@@ -89,6 +103,24 @@ const CAUSALI_RESPINGIMENTO: { value: 'NC' | 'IR' | 'A'; label: string }[] = [
   { value: 'IR', label: 'Irricevibile' },
   { value: 'A', label: 'Altro' },
 ]
+
+/** Data ISO 8601 con fuso esplicito, come la accetta il backend. */
+const ISTANTE_CON_FUSO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/
+
+/**
+ * Identita' di una sosta (non ha altro identificativo), calcolata come `sostaSha256` del backend: luogo ripulito e
+ * istanti in millisecondi. `null` se il contenuto non si legge.
+ */
+function hashSosta(payload: unknown): string | null {
+  const p = (payload ?? {}) as Record<string, unknown>
+  const istante = (v: unknown) =>
+    typeof v === 'string' && ISTANTE_CON_FUSO.test(v.trim()) ? Date.parse(v.trim()) : NaN
+  const sospensione = istante(p['data_ora_sospensione'])
+  const ripresa = istante(p['data_ora_ripresa'])
+  const luogo = p['luogo_stazionamento']
+  if (typeof luogo !== 'string' || Number.isNaN(sospensione) || Number.isNaN(ripresa)) return null
+  return sha256Hex(JSON.stringify([luogo.trim(), sospensione, ripresa]))
+}
 
 /** Origini di legame per cui il rilascio è ammesso (R2 Task 3): mai su TRASMESSO_DA_NOI. */
 const ORIGINI_RILASCIABILI = ['ACQUISITO_DA_TERZI', 'AGGANCIO_MANUALE']
@@ -1674,7 +1706,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Annotazione (FIR in viaggio, P4) -->
     <p-dialog
       header="Aggiungi un'annotazione"
-      [(visible)]="annotazioneDialogVisible"
+      [visible]="annotazioneDialogVisible()"
+      (visibleChange)="cambiaVisibilita(annotazioneDialogVisible, $event, annotazioneInCorso())"
+      [closable]="!annotazioneInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-annotazione-dialog"
@@ -1709,6 +1743,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="annotazioneInCorso()"
           (onClick)="annotazioneDialogVisible.set(false)"
           data-testid="fir-detail-rentri-annotazione-cancel"
         />
@@ -1725,7 +1760,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Sosta tecnica (FIR in viaggio, P5) -->
     <p-dialog
       header="Dichiara una sosta tecnica"
-      [(visible)]="sostaDialogVisible"
+      [visible]="sostaDialogVisible()"
+      (visibleChange)="cambiaVisibilita(sostaDialogVisible, $event, sostaInCorso())"
+      [closable]="!sostaInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-sosta-dialog"
@@ -1788,6 +1825,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="sostaInCorso()"
           (onClick)="sostaDialogVisible.set(false)"
           data-testid="fir-detail-rentri-sosta-cancel"
         />
@@ -1804,7 +1842,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Trasbordo totale (FIR in viaggio, P6) -->
     <p-dialog
       header="Trasbordo totale a un nuovo trasportatore"
-      [(visible)]="trasbordoDialogVisible"
+      [visible]="trasbordoDialogVisible()"
+      (visibleChange)="cambiaVisibilita(trasbordoDialogVisible, $event, trasbordoInCorso())"
+      [closable]="!trasbordoInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-trasbordo-dialog"
@@ -1917,6 +1957,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="trasbordoInCorso()"
           (onClick)="trasbordoDialogVisible.set(false)"
           data-testid="fir-detail-rentri-trasbordo-cancel"
         />
@@ -1933,7 +1974,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Nuovo destinatario (FIR in viaggio, P8) -->
     <p-dialog
       header="Nuovo destinatario del rifiuto"
-      [(visible)]="destinatarioDialogVisible"
+      [visible]="destinatarioDialogVisible()"
+      (visibleChange)="cambiaVisibilita(destinatarioDialogVisible, $event, destinatarioInCorso())"
+      [closable]="!destinatarioInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-destinatario-dialog"
@@ -1981,6 +2024,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="destinatarioInCorso()"
           (onClick)="destinatarioDialogVisible.set(false)"
           data-testid="fir-detail-rentri-destinatario-cancel"
         />
@@ -1997,7 +2041,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Trasbordo parziale (FIR in viaggio, P7) -->
     <p-dialog
       header="Trasbordo parziale a un altro trasportatore"
-      [(visible)]="parzialeDialogVisible"
+      [visible]="parzialeDialogVisible()"
+      (visibleChange)="cambiaVisibilita(parzialeDialogVisible, $event, parzialeInCorso())"
+      [closable]="!parzialeInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-parziale-dialog"
@@ -2128,6 +2174,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="parzialeInCorso()"
           (onClick)="parzialeDialogVisible.set(false)"
           data-testid="fir-detail-rentri-parziale-cancel"
         />
@@ -2774,6 +2821,7 @@ export class FirDetailComponent implements OnInit {
   /** Moduli attivi: le chiamate RENTRI partono solo con il modulo `rentri` (altrimenti 403). */
   protected readonly ff = inject(FeatureFlagsService)
   private readonly confirmationService = inject(ConfirmationService)
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly messageService = inject(MessageService)
   private readonly modelliStampa = inject(ModelliStampaService)
 
@@ -3724,8 +3772,14 @@ export class FirDetailComponent implements OnInit {
    * INVIATA/INCERTA = esito ignoto, da riconciliare; RIFIUTATA = chiuso (si guarda l'invio precedente).
    */
   private annotazioneInSospeso(): EventoFirRentri | null {
+    // Come il backend: una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of this.eventi()) {
-      if (e.operazione === 'AcquisizioneFirmaAnnotazione' && e.esito === 'ACCETTATA') return null
+      if (e.operazione === 'AcquisizioneFirmaAnnotazione' && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { testoSha256?: unknown } | null | undefined)?.testoSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       // Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente (R4): lo storico precedente non vale.
       if (
         (e.operazione === 'Reset' || e.operazione === 'RollbackFirma') &&
@@ -3733,7 +3787,11 @@ export class FirDetailComponent implements OnInit {
       ) {
         return null
       }
-      if (e.operazione === 'Annotazione' && e.esito !== 'RIFIUTATA') return e
+      if (e.operazione === 'Annotazione' && e.esito !== 'RIFIUTATA') {
+        const testo = (e.payload as { annotazione?: unknown } | null | undefined)?.annotazione
+        if (firmate.has(sha256Hex(String(testo ?? '')))) continue
+        return e
+      }
     }
     return null
   }
@@ -3754,9 +3812,17 @@ export class FirDetailComponent implements OnInit {
   confermaAnnotazione(): void {
     const fir = this.fir()
     if (!fir || !this.annotazioneValida() || this.annotazioneInCorso()) return
+    this.inviaAnnotazione(fir.id, this.annotazioneTesto)
+  }
+
+  private inviaAnnotazione(firId: string, testo: string, conferma?: ConfermaReinvio): void {
+    if (this.annotazioneInCorso()) return
     this.annotazioneInCorso.set(true)
     this.annotazioneErrore.set(null)
-    this.rentriFirLifecycleService.aggiungiAnnotazione(fir.id, this.annotazioneTesto).subscribe({
+    const richiesta = conferma
+      ? this.rentriFirLifecycleService.aggiungiAnnotazione(firId, testo, conferma)
+      : this.rentriFirLifecycleService.aggiungiAnnotazione(firId, testo)
+    richiesta.subscribe({
       next: esito => {
         this.annotazioneInCorso.set(false)
         this.annotazioneDialogVisible.set(false)
@@ -3778,6 +3844,7 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.annotazioneInCorso.set(false)
+        if (this.chiediConfermaReinvio(err, c => this.inviaAnnotazione(firId, testo, c))) return
         if (this.codiceErrore(err) === 'ANNOTAZIONE_ESITO_INCERTO') {
           // Esito ignoto: niente secondo invio a caldo. Si chiude il dialog e si ricarica; un nuovo tentativo
           // controlla prima con l'ente se l'annotazione e' gia' registrata.
@@ -3879,15 +3946,23 @@ export class FirDetailComponent implements OnInit {
    * INVIATA/INCERTA = esito ignoto, da riconciliare; RIFIUTATA = chiuso (si guarda l'invio precedente).
    */
   private sostaInSospeso(): EventoFirRentri | null {
+    const firmate = new Set<string>()
     for (const e of this.eventi()) {
-      if (e.operazione === 'AcquisizioneFirmaSostaTecnica' && e.esito === 'ACCETTATA') return null
+      if (e.operazione === 'AcquisizioneFirmaSostaTecnica' && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { sostaSha256?: unknown } | null | undefined)?.sostaSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       if (
         (e.operazione === 'Reset' || e.operazione === 'RollbackFirma') &&
         e.esito === 'ACCETTATA'
       ) {
         return null
       }
-      if (e.operazione === 'SostaTecnica' && e.esito !== 'RIFIUTATA') return e
+      if (e.operazione === 'SostaTecnica' && e.esito !== 'RIFIUTATA') {
+        const hash = hashSosta(e.payload)
+        if (hash === null || !firmate.has(hash)) return e
+      }
     }
     return null
   }
@@ -3931,56 +4006,62 @@ export class FirDetailComponent implements OnInit {
   confermaSostaTecnica(): void {
     const fir = this.fir()
     if (!fir || !this.sostaValida() || this.sostaInCorso()) return
+    this.inviaSostaTecnica(fir.id, {
+      luogoStazionamento: this.sostaLuogo.trim(),
+      // `datetime-local` e' ora locale: all'ente va l'istante in UTC.
+      dataOraSospensione: new Date(this.sostaSospensione).toISOString(),
+      dataOraRipresa: new Date(this.sostaRipresa).toISOString(),
+    })
+  }
+
+  private inviaSostaTecnica(firId: string, dati: DatiSostaTecnica): void {
+    if (this.sostaInCorso()) return
     this.sostaInCorso.set(true)
     this.sostaErrore.set(null)
-    this.rentriFirLifecycleService
-      .dichiaraSostaTecnica(fir.id, {
-        luogoStazionamento: this.sostaLuogo.trim(),
-        // `datetime-local` e' ora locale: all'ente va l'istante in UTC.
-        dataOraSospensione: new Date(this.sostaSospensione).toISOString(),
-        dataOraRipresa: new Date(this.sostaRipresa).toISOString(),
-      })
-      .subscribe({
-        next: esito => {
-          this.sostaInCorso.set(false)
+    this.rentriFirLifecycleService.dichiaraSostaTecnica(firId, dati).subscribe({
+      next: esito => {
+        this.sostaInCorso.set(false)
+        this.sostaDialogVisible.set(false)
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Sosta tecnica inviata a RENTRI',
+          detail: "L'ente ha registrato la sosta tecnica.",
+        })
+        if (esito.firma.esito === 'DA_COMPLETARE') {
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'Firma RENTRI da completare',
+            detail: esito.firma.avviso,
+          })
+        } else {
+          this.mostraEsitoFirma(esito.firma)
+        }
+        this.reload()
+      },
+      error: err => {
+        this.sostaInCorso.set(false)
+        const ripeti = (reinvioConfermato: ConfermaReinvio) =>
+          this.inviaSostaTecnica(firId, { ...dati, reinvioConfermato })
+        if (this.chiediConfermaReinvio(err, ripeti)) return
+        if (this.codiceErrore(err) === 'SOSTA_TECNICA_ESITO_INCERTO') {
+          // Esito ignoto: niente secondo invio a caldo (v. annotazione). Il dialog si chiude e si ricarica.
           this.sostaDialogVisible.set(false)
           this.messageService.add({
-            severity: 'success',
-            summary: 'Sosta tecnica inviata a RENTRI',
-            detail: "L'ente ha registrato la sosta tecnica.",
+            severity: 'warn',
+            summary: 'Esito della sosta tecnica da verificare',
+            detail: this.extractError(err, 'L’esito della sosta tecnica non è noto.'),
+            life: 12000,
           })
-          if (esito.firma.esito === 'DA_COMPLETARE') {
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Firma RENTRI da completare',
-              detail: esito.firma.avviso,
-            })
-          } else {
-            this.mostraEsitoFirma(esito.firma)
-          }
           this.reload()
-        },
-        error: err => {
-          this.sostaInCorso.set(false)
-          if (this.codiceErrore(err) === 'SOSTA_TECNICA_ESITO_INCERTO') {
-            // Esito ignoto: niente secondo invio a caldo (v. annotazione). Il dialog si chiude e si ricarica.
-            this.sostaDialogVisible.set(false)
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Esito della sosta tecnica da verificare',
-              detail: this.extractError(err, 'L’esito della sosta tecnica non è noto.'),
-              life: 12000,
-            })
-            this.reload()
-            return
-          }
-          // Il messaggio resta nel dialog: i dati scritti non si perdono.
-          this.sostaErrore.set(
-            this.extractError(err, "Errore nell'invio della sosta tecnica a RENTRI")
-          )
-          this.reload()
-        },
-      })
+          return
+        }
+        // Il messaggio resta nel dialog: i dati scritti non si perdono.
+        this.sostaErrore.set(
+          this.extractError(err, "Errore nell'invio della sosta tecnica a RENTRI")
+        )
+        this.reload()
+      },
+    })
   }
 
   firmaSostaTecnica(fir: FIR): void {
@@ -4142,65 +4223,137 @@ export class FirDetailComponent implements OnInit {
   confermaTrasbordoTotale(): void {
     const fir = this.fir()
     if (!fir || !this.trasbordoValido() || this.trasbordoInCorso()) return
+    this.inviaTrasbordoTotale(fir.id, {
+      trasportatoreId: this.tbTrasportatoreId as string,
+      conducenteNome: this.tbNome.trim(),
+      conducenteCognome: this.tbCognome.trim(),
+      targaAutomezzo: this.tbTargaAutomezzo.trim().toUpperCase() || undefined,
+      targaRimorchio: this.tbTargaRimorchio.trim() || undefined,
+      percorso: this.tbPercorso.trim() || undefined,
+      // `datetime-local` e' ora locale: all'ente va l'istante in UTC.
+      dataOraInizioTrasporto: new Date(this.tbInizio).toISOString(),
+      ...(this.tbRimorchioPrecedente ? { presaInCaricoRimorchioPrecedente: true } : {}),
+    })
+  }
+
+  private inviaTrasbordoTotale(firId: string, dati: DatiTrasbordoTotale): void {
+    if (this.trasbordoInCorso()) return
     this.trasbordoInCorso.set(true)
     this.trasbordoErrore.set(null)
-    this.rentriFirLifecycleService
-      .dichiaraTrasbordoTotale(fir.id, {
-        trasportatoreId: this.tbTrasportatoreId as string,
-        conducenteNome: this.tbNome.trim(),
-        conducenteCognome: this.tbCognome.trim(),
-        targaAutomezzo: this.tbTargaAutomezzo.trim().toUpperCase() || undefined,
-        targaRimorchio: this.tbTargaRimorchio.trim() || undefined,
-        percorso: this.tbPercorso.trim() || undefined,
-        // `datetime-local` e' ora locale: all'ente va l'istante in UTC.
-        dataOraInizioTrasporto: new Date(this.tbInizio).toISOString(),
-        ...(this.tbRimorchioPrecedente ? { presaInCaricoRimorchioPrecedente: true } : {}),
-      })
-      .subscribe({
-        next: esito => {
-          this.trasbordoInCorso.set(false)
+    this.rentriFirLifecycleService.dichiaraTrasbordoTotale(firId, dati).subscribe({
+      next: esito => {
+        this.trasbordoInCorso.set(false)
+        this.trasbordoDialogVisible.set(false)
+        this.messageService.add({
+          severity: esito.trattaLocaleCreata ? 'success' : 'warn',
+          summary: 'Trasbordo totale inviato a RENTRI',
+          detail: esito.trattaLocaleCreata
+            ? "L'ente ha registrato il trasbordo totale."
+            : "L'ente ha registrato il trasbordo, ma qui il nuovo trasportatore non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+        })
+        this.messageService.add({
+          severity: 'info',
+          summary: 'Firma del nuovo trasportatore',
+          detail: esito.firma.avviso,
+        })
+        this.reload()
+      },
+      error: err => {
+        this.trasbordoInCorso.set(false)
+        const ripeti = (reinvioConfermato: ConfermaReinvio) =>
+          this.inviaTrasbordoTotale(firId, { ...dati, reinvioConfermato })
+        if (this.chiediConfermaReinvio(err, ripeti)) return
+        if (this.codiceErrore(err) === 'TRASBORDO_TOTALE_ESITO_INCERTO') {
+          // Esito ignoto: niente secondo invio a caldo. Si chiude il dialog e si ricarica; la verifica con
+          // l'ente si chiede dal pulsante «Verifica con l'ente».
           this.trasbordoDialogVisible.set(false)
           this.messageService.add({
-            severity: esito.trattaLocaleCreata ? 'success' : 'warn',
-            summary: 'Trasbordo totale inviato a RENTRI',
-            detail: esito.trattaLocaleCreata
-              ? "L'ente ha registrato il trasbordo totale."
-              : "L'ente ha registrato il trasbordo, ma qui il nuovo trasportatore non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
-          })
-          this.messageService.add({
-            severity: 'info',
-            summary: 'Firma del nuovo trasportatore',
-            detail: esito.firma.avviso,
+            severity: 'warn',
+            summary: 'Esito del trasbordo da verificare',
+            detail: this.extractError(err, "L'esito del trasbordo totale non è noto."),
+            life: 12000,
           })
           this.reload()
-        },
-        error: err => {
-          this.trasbordoInCorso.set(false)
-          if (this.codiceErrore(err) === 'TRASBORDO_TOTALE_ESITO_INCERTO') {
-            // Esito ignoto: niente secondo invio a caldo. Si chiude il dialog e si ricarica; la verifica con
-            // l'ente si chiede dal pulsante «Verifica con l'ente».
-            this.trasbordoDialogVisible.set(false)
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Esito del trasbordo da verificare',
-              detail: this.extractError(err, "L'esito del trasbordo totale non è noto."),
-              life: 12000,
-            })
-            this.reload()
-            return
-          }
-          // Il messaggio resta nel dialog: i dati scritti non si perdono.
-          this.trasbordoErrore.set(
-            this.extractError(err, "Errore nell'invio del trasbordo totale a RENTRI")
-          )
-          this.reload()
-        },
-      })
+          return
+        }
+        // Il messaggio resta nel dialog: i dati scritti non si perdono.
+        this.trasbordoErrore.set(
+          this.extractError(err, "Errore nell'invio del trasbordo totale a RENTRI")
+        )
+        this.reload()
+      },
+    })
   }
 
   /** Codice stabile dell'errore HTTP (es. `ANNOTAZIONE_ESITO_INCERTO`): il filtro globale lo espone in `error`. */
   private codiceErrore(err: unknown): string | undefined {
     return (err as { error?: { error?: string } })?.error?.error
+  }
+
+  /** Chiusa la domanda il focus finirebbe su `body`, fuori dal dialog modale ancora aperto. */
+  private riportaFocusNelDialog(): void {
+    // Dopo il giro corrente: la domanda si sta ancora chiudendo.
+    setTimeout(() =>
+      this.host.nativeElement
+        .querySelector<HTMLElement>(
+          '.p-dialog:not(.p-confirm-dialog) .p-dialog-content :is(textarea, input, [tabindex="0"])'
+        )
+        ?.focus()
+    )
+  }
+
+  /** La domanda sul reinvio e' aperta sopra un dialog. */
+  private readonly confermaReinvioAperta = signal(false)
+
+  /**
+   * Chiusura chiesta da un dialog (X o Esc). Il listener Esc del `p-dialog` non controlla lo zIndex: senza questo
+   * filtro l'Esc dato alla domanda chiuderebbe anche il dialog sotto, perdendo i dati.
+   */
+  protected cambiaVisibilita(
+    dialog: WritableSignal<boolean>,
+    visibile: boolean,
+    invioInCorso: boolean
+  ): void {
+    // A invio in corso nemmeno Esc: si riscriverebbe il dialog e la domanda rimanderebbe i dati vecchi.
+    if (!this.confermaReinvioAperta() && !invioInCorso) dialog.set(visibile)
+  }
+
+  /**
+   * Un invio precedente e' rimasto senza esito e l'ente non lo mostra: ripeterlo puo' registrarlo due volte, quindi
+   * lo decide l'utente. `ripeti` rimanda la richiesta gia' catturata con la conferma ricevuta; senza il si' non parte
+   * nulla e il dialog resta con i dati. Il 409 non cambia nulla sul server: nessuna ricarica.
+   */
+  private chiediConfermaReinvio(
+    err: unknown,
+    ripeti: (conferma: ConfermaReinvio) => void
+  ): boolean {
+    const conferma = (err as { error?: { details?: { conferma?: ConfermaReinvio } } })?.error
+      ?.details?.conferma
+    if (!conferma || !this.codiceErrore(err)?.endsWith('_REINVIO_DA_CONFERMARE')) return false
+    this.confermaReinvioAperta.set(true)
+    this.confirmationService.confirm({
+      header: 'L’operazione può risultare due volte',
+      // `p-confirmDialog` mette il messaggio in `innerHTML` e dentro c'e' testo scritto dall'utente (luogo,
+      // ragione sociale): va letto com'e', non interpretato.
+      message: this.extractError(err, 'Un invio precedente è rimasto senza esito.')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;'),
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Invia lo stesso',
+      rejectLabel: 'Non inviare',
+      defaultFocus: 'reject',
+      accept: () => {
+        this.confermaReinvioAperta.set(false)
+        ripeti(conferma)
+      },
+      // Anche Esc e la X della domanda passano di qui.
+      reject: () => {
+        this.confermaReinvioAperta.set(false)
+        this.riportaFocusNelDialog()
+      },
+    })
+    return true
   }
 
   verificaTrasbordoTotale(fir: FIR): void {
@@ -4225,12 +4378,12 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun trasbordo totale: l'invio è chiuso come non riuscito e puoi dichiararlo di nuovo.",
+              "L'ente non mostra nessun trasbordo totale. Puoi dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_TRASBORDO: {
             severity: 'warn',
             detail:
-              "L'ente non mostra il trasbordo inviato dalla tua azienda: l'invio è chiuso come non riuscito. Controlla il formulario sul portale RENTRI prima di dichiararlo di nuovo.",
+              "L'ente non mostra il trasbordo inviato dalla tua azienda. Controlla il formulario sul portale RENTRI prima di dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           NIENTE_DA_VERIFICARE: {
             severity: 'info',
@@ -4347,44 +4500,50 @@ export class FirDetailComponent implements OnInit {
   confermaNuovoDestinatario(): void {
     const fir = this.fir()
     if (!fir || !this.nuovoDestinatarioValido() || this.destinatarioInCorso()) return
+    this.inviaNuovoDestinatario(fir.id, { destinatarioId: this.ndDestinatarioId as string })
+  }
+
+  private inviaNuovoDestinatario(firId: string, dati: DatiNuovoDestinatario): void {
+    if (this.destinatarioInCorso()) return
     this.destinatarioInCorso.set(true)
     this.destinatarioErrore.set(null)
-    this.rentriFirLifecycleService
-      .indicaNuovoDestinatario(fir.id, { destinatarioId: this.ndDestinatarioId as string })
-      .subscribe({
-        next: esito => {
-          this.destinatarioInCorso.set(false)
+    this.rentriFirLifecycleService.indicaNuovoDestinatario(firId, dati).subscribe({
+      next: esito => {
+        this.destinatarioInCorso.set(false)
+        this.destinatarioDialogVisible.set(false)
+        this.messageService.add({
+          severity: esito.destinatarioLocaleCreato ? 'success' : 'warn',
+          summary: 'Nuovo destinatario inviato a RENTRI',
+          detail: esito.destinatarioLocaleCreato
+            ? `L'ente ha registrato «${esito.destinatario.denominazione}»: ora vanno firmati i suoi dati.`
+            : "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+        })
+        this.reload()
+      },
+      error: err => {
+        this.destinatarioInCorso.set(false)
+        const ripeti = (reinvioConfermato: ConfermaReinvio) =>
+          this.inviaNuovoDestinatario(firId, { ...dati, reinvioConfermato })
+        if (this.chiediConfermaReinvio(err, ripeti)) return
+        if (this.codiceErrore(err) === 'NUOVO_DESTINATARIO_ESITO_INCERTO') {
+          // Esito ignoto: niente secondo invio a caldo; la verifica con l'ente si chiede dal pulsante.
           this.destinatarioDialogVisible.set(false)
           this.messageService.add({
-            severity: esito.destinatarioLocaleCreato ? 'success' : 'warn',
-            summary: 'Nuovo destinatario inviato a RENTRI',
-            detail: esito.destinatarioLocaleCreato
-              ? `L'ente ha registrato «${esito.destinatario.denominazione}»: ora vanno firmati i suoi dati.`
-              : "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+            severity: 'warn',
+            summary: 'Esito del nuovo destinatario da verificare',
+            detail: this.extractError(err, "L'esito del nuovo destinatario non è noto."),
+            life: 12000,
           })
           this.reload()
-        },
-        error: err => {
-          this.destinatarioInCorso.set(false)
-          if (this.codiceErrore(err) === 'NUOVO_DESTINATARIO_ESITO_INCERTO') {
-            // Esito ignoto: niente secondo invio a caldo; la verifica con l'ente si chiede dal pulsante.
-            this.destinatarioDialogVisible.set(false)
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Esito del nuovo destinatario da verificare',
-              detail: this.extractError(err, "L'esito del nuovo destinatario non è noto."),
-              life: 12000,
-            })
-            this.reload()
-            return
-          }
-          // Il messaggio resta nel dialog: la scelta fatta non si perde.
-          this.destinatarioErrore.set(
-            this.extractError(err, "Errore nell'invio del nuovo destinatario a RENTRI")
-          )
-          this.reload()
-        },
-      })
+          return
+        }
+        // Il messaggio resta nel dialog: la scelta fatta non si perde.
+        this.destinatarioErrore.set(
+          this.extractError(err, "Errore nell'invio del nuovo destinatario a RENTRI")
+        )
+        this.reload()
+      },
+    })
   }
 
   verificaNuovoDestinatario(fir: FIR): void {
@@ -4409,12 +4568,12 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun nuovo destinatario: l'invio è chiuso come non riuscito e puoi indicarlo di nuovo.",
+              "L'ente non mostra nessun nuovo destinatario. Puoi indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_DESTINATARIO: {
             severity: 'warn',
             detail:
-              "L'ente non mostra il destinatario inviato dalla tua azienda: l'invio è chiuso come non riuscito. Controlla il formulario sul portale RENTRI prima di indicarlo di nuovo.",
+              "L'ente non mostra il destinatario inviato dalla tua azienda. Controlla il formulario sul portale RENTRI prima di indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           NIENTE_DA_VERIFICARE: {
             severity: 'info',
@@ -4579,60 +4738,71 @@ export class FirDetailComponent implements OnInit {
   confermaTrasbordoParziale(): void {
     const fir = this.fir()
     if (!fir || !this.trasbordoParzialeValido() || this.parzialeInCorso()) return
-    this.parzialeInCorso.set(true)
-    this.parzialeErrore.set(null)
-    this.rentriFirLifecycleService
-      .dichiaraTrasbordoParziale(fir.id, {
-        trasportatoreId: this.tpTrasportatoreId as string,
-        quantitaTrasbordata: this.tpQuantita as number,
-        causale: this.tpCausale.trim(),
-        ...(this.tpRinfusa ? { rinfusa: true } : {}),
-        ...(!this.tpRinfusa && this.tpColli ? { numeroColli: this.tpColli } : {}),
-        ...(this.tpNome.trim() ? { conducenteNome: this.tpNome.trim() } : {}),
-        ...(this.tpCognome.trim() ? { conducenteCognome: this.tpCognome.trim() } : {}),
-        ...(this.tpTargaAutomezzo.trim()
-          ? { targaAutomezzo: this.tpTargaAutomezzo.trim().toUpperCase() }
-          : {}),
-      })
-      .subscribe({
-        next: esito => {
-          this.parzialeInCorso.set(false)
-          this.parzialeDialogVisible.set(false)
-          this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
-          this.reload()
-        },
-        error: err => {
-          this.parzialeInCorso.set(false)
-          const codice = this.codiceErrore(err)
-          // Il figlio e' nato (o l'esito e' ignoto): niente secondo invio a caldo, si chiude il dialog e si ricarica:
-          // la sezione «Trasbordo parziale» mostra il figlio con «Riprova».
-          if (
-            codice === 'TRASBORDO_PARZIALE_ESITO_INCERTO' ||
-            codice === 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' ||
-            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO' ||
-            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO'
-          ) {
-            this.parzialeDialogVisible.set(false)
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Trasbordo non dichiarato',
-              detail: this.extractError(err, 'Il trasbordo parziale non è stato dichiarato.'),
-              life: 14000,
-            })
-            this.reload()
-            return
-          }
-          // Il messaggio resta nel dialog: i dati scritti non si perdono.
-          this.parzialeErrore.set(this.extractError(err, 'Errore nel trasbordo parziale su RENTRI'))
-          this.reload()
-        },
-      })
+    this.inviaTrasbordoParziale(fir.id, {
+      trasportatoreId: this.tpTrasportatoreId as string,
+      quantitaTrasbordata: this.tpQuantita as number,
+      causale: this.tpCausale.trim(),
+      ...(this.tpRinfusa ? { rinfusa: true } : {}),
+      ...(!this.tpRinfusa && this.tpColli ? { numeroColli: this.tpColli } : {}),
+      ...(this.tpNome.trim() ? { conducenteNome: this.tpNome.trim() } : {}),
+      ...(this.tpCognome.trim() ? { conducenteCognome: this.tpCognome.trim() } : {}),
+      ...(this.tpTargaAutomezzo.trim()
+        ? { targaAutomezzo: this.tpTargaAutomezzo.trim().toUpperCase() }
+        : {}),
+    })
   }
 
-  riprovaTrasbordoParziale(fir: FIR, figlioId: string): void {
+  private inviaTrasbordoParziale(firId: string, dati: DatiTrasbordoParziale): void {
     if (this.parzialeInCorso()) return
     this.parzialeInCorso.set(true)
-    this.rentriFirLifecycleService.riprendiTrasbordoParziale(fir.id, figlioId).subscribe({
+    this.parzialeErrore.set(null)
+    this.rentriFirLifecycleService.dichiaraTrasbordoParziale(firId, dati).subscribe({
+      next: esito => {
+        this.parzialeInCorso.set(false)
+        this.parzialeDialogVisible.set(false)
+        this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
+        this.reload()
+      },
+      error: err => {
+        this.parzialeInCorso.set(false)
+        const ripeti = (reinvioConfermato: ConfermaReinvio) =>
+          this.inviaTrasbordoParziale(firId, { ...dati, reinvioConfermato })
+        if (this.chiediConfermaReinvio(err, ripeti)) return
+        const codice = this.codiceErrore(err)
+        // Il figlio e' nato (o l'esito e' ignoto): niente secondo invio a caldo, si chiude il dialog e si ricarica:
+        // la sezione «Trasbordo parziale» mostra il figlio con «Riprova».
+        if (
+          codice === 'TRASBORDO_PARZIALE_ESITO_INCERTO' ||
+          codice === 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' ||
+          codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO' ||
+          codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO'
+        ) {
+          this.parzialeDialogVisible.set(false)
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'Trasbordo non dichiarato',
+            detail: this.extractError(err, 'Il trasbordo parziale non è stato dichiarato.'),
+            life: 14000,
+          })
+          this.reload()
+          return
+        }
+        // Il messaggio resta nel dialog: i dati scritti non si perdono.
+        this.parzialeErrore.set(this.extractError(err, 'Errore nel trasbordo parziale su RENTRI'))
+        this.reload()
+      },
+    })
+  }
+
+  riprovaTrasbordoParziale(fir: FIR, figlioId: string, conferma?: ConfermaReinvio): void {
+    if (this.parzialeInCorso()) return
+    this.parzialeInCorso.set(true)
+    const richiesta = conferma
+      ? this.rentriFirLifecycleService.riprendiTrasbordoParziale(fir.id, figlioId, {
+          reinvioConfermato: conferma,
+        })
+      : this.rentriFirLifecycleService.riprendiTrasbordoParziale(fir.id, figlioId)
+    richiesta.subscribe({
       next: esito => {
         this.parzialeInCorso.set(false)
         this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
@@ -4640,6 +4810,8 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.parzialeInCorso.set(false)
+        const ripeti = (c: ConfermaReinvio) => this.riprovaTrasbordoParziale(fir, figlioId, c)
+        if (this.chiediConfermaReinvio(err, ripeti)) return
         this.messageService.add({
           severity: 'warn',
           summary: 'Trasbordo ancora da completare',

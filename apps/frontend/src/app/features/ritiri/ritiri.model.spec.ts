@@ -2,6 +2,7 @@ import {
   anteprimaDate,
   dataItaliana,
   generabile,
+  MESSAGGI_CODICE_ESITO,
   messaggioErroreRitiri,
   modificabile,
   quantitaItaliana,
@@ -9,6 +10,13 @@ import {
 import { ritiroDiProva } from './ritiri-test-utils'
 
 describe('ritiri.model', () => {
+  it('ha un messaggio di riserva per i rifiuti della serie: limite e turno non arrivato', () => {
+    expect(MESSAGGI_CODICE_ESITO['LIMITE_FIR_RAGGIUNTO']).toBe('Limite mensile FIR raggiunto.')
+    expect(MESSAGGI_CODICE_ESITO['OPERAZIONE_CONCORRENTE']).toBe(
+      'Un’altra creazione di FIR era in corso: riprovare.'
+    )
+  })
+
   it('formatta data e quantità in italiano senza passare dal fuso', () => {
     expect(dataItaliana('2026-11-12')).toBe('12/11/2026')
     expect(quantitaItaliana('1250.50')).toBe('1.250,5')

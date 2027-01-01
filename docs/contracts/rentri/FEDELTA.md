@@ -700,6 +700,15 @@ senza esito (INCERTA, o INVIATA di un processo morto) e ci verifica, prima di og
 sosta non firmata con lo stesso luogo e gli stessi istanti di quella dichiarata da noi (le date si confrontano come
 istanti, non come stringhe: l'ente puo' rinormalizzare il formato).
 
+Reinvio dopo un invio senza esito (2027-01-01, vale per sosta, annotazione, trasbordi e nuovo destinatario): il
+contratto non da' un id all'operazione (la sosta ha solo luogo e due istanti: due soste uguali non si distinguono e
+valgono come la stessa; `trasportatore_id` e' nullable e non si usa). Se il dettaglio la mostra, firmata o no, si
+riconcilia e non si reinvia; se non la mostra non si reinvia mai da soli: entro la finestra della fase ente 409
+`*_IN_VERIFICA` con l'ora di riprova, oltre 409 `*_REINVIO_DA_CONFERMARE` (l'invio resta aperto, nessuna
+`RIFIUTATA`). Una transazione «in elaborazione» blocca per 24 ore dall'invio, poi si pone la stessa domanda. Un 404
+sulla transazione non salta la finestra (l'id nasce da un 202). Non verificato: che l'ente riporti il luogo identico
+a quello inviato (se lo normalizza si arriva alla domanda).
+
 Limiti noti della fake (stessi dell'annotazione, §8.3): controlla lo stato solo al POST (la transizione avviene
 all'elaborazione: per questo WasteFlow serializza gli invii con una prenotazione locale), non verifica che la
 sosta sia dichiarata dal trasportatore che ha in carico il rifiuto (il contratto dice cosi': WasteFlow controlla
@@ -713,6 +722,11 @@ ammesse (la fake le ammette tutte, una alla volta), se il dettaglio riporta le s
 luogo identico a quello inviato, se la firma `AcquisizioneFirmaSostaTecnica` e' sempre del trasportatore che ha
 in carico il rifiuto (e quindi se l'utenza con visibilita' su un trasportatore diverso viene rifiutata), come
 l'ente tratta le date con frazioni di secondo.
+
+Un tentativo senza esito sostituito da un invio con ALTRI dati resta ricordato (fino a un Reset o RollbackFirma
+accettato): se si ripetono i suoi dati vale di nuovo la domanda, e se l'ente lo mostra piu' tardi viene riconosciuto
+come nostro e si puo' firmare. Vale per sosta, annotazione, trasbordo totale e nuovo destinatario; nel trasbordo
+parziale l'identita' e' il numero del FIR figlio (§8.6).
 
 ### 8.5 Trasbordo totale (2026-11-23, FIR in viaggio, P6)
 
@@ -738,13 +752,11 @@ personale. Identificativi esteri senza CF ne' P.IVA nel tenant restano fuori (il
 
 Esito incerto: il POST non si ritenta e la tratta locale non nasce. La riconciliazione (invio nuovo, `firma`, o il
 pulsante «Verifica con l'ente», `POST .../trasbordo-totale/verifica`) confronta SOLO l'identita' (CF del nuovo
-trasportatore, inizio, conducente), firmato o no: la firma e' del nuovo trasportatore e puo' arrivare prima.
-
-Da verificare alla demo (secondo trasbordo): `dati_trasbordo_totale` e' UNO solo. Se il nostro invio incerto e'
-stato registrato e firmato e il nuovo trasportatore ne fa a sua volta un altro, la verifica del mittente vede un
-trasbordo «diverso»: senza `transazioneId` chiude l'invio come RIFIUTATA (esito `ALTRO_TRASBORDO`, nessuna tratta),
-con `transazioneId` resta 409 `TRASBORDO_TOTALE_IN_VERIFICA` perche' lo stato della transazione si legge solo come
-«in elaborazione o no». Se la demo conferma che un secondo trasbordo e' ammesso, usare l'esito della transazione.
+trasportatore, inizio, conducente), firmato o no: la firma e' del nuovo trasportatore e puo' arrivare prima. Se
+l'ente non lo mostra, o ne mostra uno diverso, vale la regola di §8.4 «Reinvio dopo un invio senza esito»: la
+verifica risponde `ASSENTE` o `ALTRO_TRASBORDO` e l'invio resta aperto; al nuovo invio decide `/azioni` e, se il
+trasbordo e' ancora consentito, si chiede la conferma. Un trasbordo diverso (per esempio un secondo trasbordo del
+nuovo trasportatore) non blocca quindi senza fine.
 
 Limiti noti (stessi dell'annotazione, §8.3, e della sosta, §8.4): lo stato si controlla solo al POST; non si
 verifica che l'invio sia del trasportatore che ha in carico il rifiuto; non si modella «copia gia' restituita con
@@ -786,9 +798,18 @@ Divergenze permissive (da verificare alla demo): la fake NON controlla che il `n
 residua sia minore di quella d'origine; non modella «copia gia' restituita con accettazione totale -> non
 consentita».
 
+Esito incerto sulla dichiarazione: si chiude solo con «Riprova» (`.../riprendi`), secondo §8.4 «Reinvio dopo un
+invio senza esito». L'identita' e' il numero del formulario figlio; il dettaglio si legge DOPO la transazione,
+cosi' una transazione che si conclude in mezzo riconcilia e non porta a un secondo POST.
+
 Da chiedere alla demo: se l'ente esige che il figlio esista PRIMA della dichiarazione sull'origine (l'ordine di
 WasteFlow: figlio, poi trasbordo) o se lo crea lui; chi firma davvero; lo stato dell'origine dopo la firma; se
 `quantita_residua` aggiorna la quantita' dell'origine nel dettaglio.
+
+Un nuovo trasbordo parziale, quando un figlio ANNULLATO in WasteFlow ha una dichiarazione senza esito certo, la
+verifica PRIMA di creare il nuovo figlio: l'ente la mostra = 409 `TRASBORDO_PARZIALE_GIA_REGISTRATO`; entro la
+finestra = `TRASBORDO_PARZIALE_IN_VERIFICA`; oltre = `TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE`.
+
 
 ### 8.7 Nuovo destinatario (2026-12-01, FIR in viaggio, P8)
 
@@ -822,6 +843,10 @@ Divergenze permissive (da verificare alla demo): non e' modellata la regola «in
 digitale gia' restituita con accettazione totale, l'operazione non e' consentita»; il destinatario successivo puo'
 coincidere con quello di partenza o con uno precedente; `FirmaAccettazioneSuccessiva` e' dedotta dal NOME dello
 stato.
+
+Esito incerto sull'invio: secondo §8.4 «Reinvio dopo un invio senza esito». `dati_firma` non e' nel contratto,
+quindi WasteFlow riconosce il destinatario dal solo identificativo, fra le voci in piu' rispetto a quelle che ha
+registrato (anche non ultima). Ipotesi: l'ente aggiunge le voci in coda e non le riordina.
 
 Da chiedere alla demo: lo stato dopo la firma dei dati del nuovo destinatario (qui `InserimentoAccettazione`, ipotesi
 dedotta); chi firma davvero quando a indicarlo e' il produttore; se la firma dei dati e quella dell'accettazione

@@ -438,7 +438,10 @@ export class FIRPrismaRepository
    * numero assegnato) ma senza firma.
    */
   async save(fir: FIR, opzioni?: OpzioniSalvataggioFir): Promise<void> {
-    const nuovaVersione = await this.prisma.$transaction(tx => this.salvaCon(tx, fir, opzioni))
+    const nuovaVersione = await this.prisma.$transaction(async tx => {
+      await opzioni?.primaDiScrivere?.(tx)
+      return this.salvaCon(tx, fir, opzioni)
+    })
     // L'aggregate si allinea solo a commit avvenuto: una transaction annullata non deve lasciarlo avanti.
     fir.registraVersioneSalvata(nuovaVersione)
   }

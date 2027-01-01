@@ -44,6 +44,8 @@ import { CreateFIRCommand } from '../fir/commands/create-fir.command'
 import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
+import { IEventiFirRentriRepository } from './eventi-fir-rentri.port'
+import { EventiFirRentriRepository } from '../../infrastructure/persistence/eventi-fir-rentri.repository'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 
 describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgres reale)', () => {
@@ -184,7 +186,15 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
    * creazione del figlio rispecchia `CreateFIRUseCase` (stesso rifiuto, produttore e destinatario dell'origine) e
    * l'emissione e' `EmettiFIRUseCase` vero; la trasmissione assegna il numero dell'ente.
    */
-  function useCase(opzioni: { postRifiutata?: boolean } = {}) {
+  function useCase(
+    opzioni: {
+      postRifiutata?: boolean
+      eventi?: IEventiFirRentriRepository
+      azioni?: () => Promise<void>
+      /** Chiamata mentre si costruisce il corpo: storico e dettaglio dell'ente sono gia' letti. */
+      corpo?: () => Promise<void>
+    } = {}
+  ) {
     let numeriFiglio = 0
     const client = {
       inviaTrasbordoParziale: jest.fn(async () => {
@@ -202,7 +212,10 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
       leggiStatoTransazione: jest.fn().mockResolvedValue({ stato: 'NON_TROVATA' }),
     }
     const getAzioni = {
-      execute: jest.fn().mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] }),
+      execute: jest.fn().mockImplementation(async () => {
+        await opzioni.azioni?.()
+        return { azioni: [{ operazione: 'TrasbordoParziale' }] }
+      }),
     }
     const anagrafica = {
       id: NUOVO_ID,
@@ -239,7 +252,7 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
         return { success: true, protocolNumber: numero, attempts: 1 }
       }),
     }
-    const eventi = new EventiFirRentriInMemoria()
+    const eventi = opzioni.eventi ?? new EventiFirRentriInMemoria()
     const sessioni = new SessioniFirmaRentriInMemoria()
     return {
       client,
@@ -257,7 +270,12 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
           sessioni,
           { moduliAttivi: jest.fn().mockResolvedValue(['fir', 'rentri']) } as any,
           app,
-          { findById: jest.fn().mockResolvedValue(anagrafica) } as any,
+          {
+            findById: jest.fn().mockImplementation(async () => {
+              await opzioni.corpo?.()
+              return anagrafica
+            }),
+          } as any,
           trasbordi,
           creaFiglio as any,
           emetti,
@@ -333,6 +351,62 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     expect(
       (await nelTenant(() => verifica.execute({ firId: origine.id, tenantId }))).allValid
     ).toBe(true)
+  })
+
+  it('due «Riprova» confermati insieme, senza la prenotazione a fermarli: un solo POST', async () => {
+    const origine = await firOrigine()
+    const eventi = new EventiFirRentriRepository(app)
+    const primo = useCase({ eventi })
+    primo.client.inviaTrasbordoParziale.mockRejectedValueOnce(new Error('ECONNRESET'))
+    await nelTenant(() => primo.build().invia(COMANDO(origine.id))).catch(() => undefined)
+    const [figlio] = await figliDi(origine.id)
+    await owner.firEventoRentri.updateMany({
+      where: { firId: origine.id },
+      data: { createdAt: new Date(Date.now() - 3600_000) },
+    })
+    // Barriera mentre si costruisce il corpo: tutti e due hanno gia' letto lo storico «visto», nessuno ha ancora
+    // scritto, quindi a fermare il secondo e' solo il compare-and-set.
+    let attesa: (() => void)[] | null = null
+    const barriera = async () => {
+      if (attesa && attesa.length < 2) {
+        await new Promise<void>(libera => {
+          attesa!.push(libera)
+          if (attesa!.length === 2) attesa!.forEach(l => l())
+        })
+      }
+    }
+    const h = useCase({ eventi, corpo: barriera })
+    // Sessioni separate (`build` le condivide): come due processi dopo la scadenza della prenotazione.
+    const altro = useCase({ eventi, corpo: barriera })
+    const riprendi = (x: ReturnType<typeof useCase>, extra: Record<string, unknown> = {}) =>
+      nelTenant(() =>
+        x.build().riprendi({
+          firId: origine.id,
+          tenantId,
+          figlioFirId: figlio.id,
+          utenteId: userId,
+          firmatario: 'Mario Rossi',
+          ...extra,
+        })
+      )
+    const domanda = await riprendi(h).catch(e => e)
+    expect(domanda.metadata.rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+    attesa = []
+
+    const esiti = await Promise.allSettled(
+      [h, altro].map(x => riprendi(x, { reinvioConfermato: domanda.metadata.conferma }))
+    )
+
+    expect(
+      h.client.inviaTrasbordoParziale.mock.calls.length +
+        altro.client.inviaTrasbordoParziale.mock.calls.length
+    ).toBe(1)
+    const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+    expect(respinti).toHaveLength(1)
+    expect(respinti[0].reason).toMatchObject({
+      metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' },
+    })
+    expect(await figliDi(origine.id)).toHaveLength(1)
   })
 
   it('l ente rifiuta: il figlio resta (emesso e legato) e «Riprova» lo porta a termine senza crearne un secondo', async () => {

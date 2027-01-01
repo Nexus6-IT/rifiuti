@@ -10,6 +10,7 @@ import {
   filtroFirCompiuti,
 } from './popolazione-fir'
 import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
+import { normalizzaRuoloFirma } from '../../infrastructure/signatures/signature-fir.repository'
 
 /**
  * Analytics Service
@@ -251,25 +252,35 @@ export class AnalyticsService {
   }
 
   /**
-   * Ore medie fra la PRIMA e l'ULTIMA firma dei FIR consegnati. Solo FIR con almeno due firme
-   * (le righe di `fir_signatures` sono immutabili: non esistono firme annullate o sostituite);
-   * gli importati sono esclusi. `null` = nessun FIR da cui misurarlo.
+   * Ore medie fra la PRIMA e l'ULTIMA firma in assoluto dei FIR consegnati, anche se lo stesso
+   * soggetto ha firmato piu' volte. Contano solo i FIR firmati da almeno due soggetti distinti: il
+   * ciclo di vita scrive `PRODUTTORE`, la firma qualificata `PRODUCER` (e cosi' gli altri ruoli), che
+   * sono lo stesso soggetto. Le righe di `fir_signatures` sono immutabili; gli importati sono
+   * esclusi. `null` = nessun FIR da cui misurarlo.
    */
   async getAverageSignatureTime(tenantId: string): Promise<number | null> {
     const firme = await this.prisma.fIRSignature.groupBy({
-      by: ['firId'],
+      by: ['firId', 'role'],
       where: {
         tenantId,
         fir: { status: { in: ['COMPLETED', 'SYNCED_TO_RENTRI'] }, importSource: null },
       },
       _min: { signedAt: true },
       _max: { signedAt: true },
-      _count: { _all: true },
     })
 
-    const ore = firme
-      .filter(f => f._count._all >= 2)
-      .map(f => (f._max.signedAt!.getTime() - f._min.signedAt!.getTime()) / 3_600_000)
+    const perFir = new Map<string, { soggetti: Set<string>; prima: number; ultima: number }>()
+    for (const f of firme) {
+      const fir = perFir.get(f.firId) ?? { soggetti: new Set(), prima: Infinity, ultima: -Infinity }
+      fir.soggetti.add(normalizzaRuoloFirma(f.role))
+      fir.prima = Math.min(fir.prima, f._min.signedAt!.getTime())
+      fir.ultima = Math.max(fir.ultima, f._max.signedAt!.getTime())
+      perFir.set(f.firId, fir)
+    }
+
+    const ore = [...perFir.values()]
+      .filter(fir => fir.soggetti.size >= 2)
+      .map(fir => (fir.ultima - fir.prima) / 3_600_000)
 
     if (ore.length === 0) return null
 

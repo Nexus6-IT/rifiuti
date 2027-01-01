@@ -7,6 +7,7 @@ import {
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
+import { SENZA_SESSIONE } from './revoche-sospese';
 import { SessioneService } from './sessione.service';
 
 const conBearer = (req: HttpRequest<unknown>, token: string | null) =>
@@ -24,7 +25,12 @@ export const SENZA_FINE_SESSIONE = new HttpContextToken<boolean>(() => false);
  * accesso: sessione unica) e si torna al login.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  if (!req.url.startsWith('/api/') || req.url.includes('/auth/refresh')) return next(req);
+  if (
+    !req.url.startsWith('/api/') ||
+    req.url.includes('/auth/refresh') ||
+    req.context.get(SENZA_SESSIONE)
+  )
+    return next(req);
 
   const sessione = inject(SessioneService);
   const router = inject(Router);

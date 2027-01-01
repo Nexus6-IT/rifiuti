@@ -16,9 +16,20 @@ import {
   TrasmissioneRentriIncertaError,
 } from '../../infrastructure/rentri/rentri-api.client'
 import {
-  RentriApiError,
-  RispostaRentriInattesaError,
-} from '../../infrastructure/rentri/rentri-http-resilienza'
+  ConfermaReinvio,
+  conTraccia,
+  dataOraItaliana,
+  eRifiutoCerto,
+  esaminaTransazione,
+  esigiConferma,
+  invioAperto,
+  quandoSiPotraDecidere,
+  IdentitaInvio,
+  tentativiDaRiconciliare,
+  motivoRifiutoCerto,
+  oraDiRiprova,
+  rigaDiRiconciliazione,
+} from './reinvio-da-confermare'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { snapshotTratta } from '../fir/snapshot-parti'
@@ -35,7 +46,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -90,6 +101,8 @@ export interface ComandoTrasbordoTotale {
   dataOraInizioTrasporto: string
   presaInCaricoRimorchioPrecedente?: boolean
   annotazioni?: string
+  /** La risposta alla domanda `TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE`: il `details.conferma` ricevuto, com'e'. */
+  reinvioConfermato?: ConfermaReinvio
   utenteId?: string
   correlationId?: string
 }
@@ -118,10 +131,20 @@ export type EsitoRiconciliazione =
   | 'ALTRO_TRASBORDO'
   | 'NIENTE_DA_VERIFICARE'
 
-/** Esito interno della riconciliazione: `trattaLocaleCreata` solo con `PRESENTE`. */
+/** Esito interno della riconciliazione. */
 interface RisultatoRiconciliazione {
   esito: EsitoRiconciliazione
+  /** Solo con `PRESENTE`. */
   trattaLocaleCreata?: boolean
+  /** Solo con `PRESENTE`: il trasbordo rimasto senza esito che l'ente mostra e che si adotta. */
+  adottato?: TrasbordoTotaleRentri
+  /** L'invio che l'ente non mostra oltre la finestra: resta aperto, si ripete solo con conferma. */
+  daConfermare?: EventoFirRentri
+  /** La sua transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  /** Il trasbordo del dettaglio letto, o `null`. */
+  pressoEnte?: TrasbordoDellEnte | null
+  illeggibili?: number
 }
 
 export interface EsitoVerificaTrasbordoTotale {
@@ -234,8 +257,19 @@ export class TrasbordoTotaleRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let esito: { statoDopo: StatoFormulario | null; trattaLocaleCreata: boolean }
     try {
-      await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
-      esito = await this.scrivi(fir, corpo, comando, snapshot.trasportatoreId ?? null)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(
+        fir,
+        tenantId,
+        correlationId,
+        corpo
+      )
+      esito = await this.scrivi(
+        fir,
+        corpo,
+        comando,
+        snapshot.trasportatoreId ?? null,
+        riconciliazione
+      )
     } finally {
       await this.rilascia(prenotazione)
     }
@@ -258,10 +292,15 @@ export class TrasbordoTotaleRentriUseCase {
     fir: FIR,
     corpo: TrasbordoTotaleRentri,
     comando: ComandoTrasbordoTotale,
-    trasportatoreId: string | null
+    trasportatoreId: string | null,
+    riconciliazione: RisultatoRiconciliazione
   ): Promise<{ statoDopo: StatoFormulario | null; trattaLocaleCreata: boolean }> {
     const { firId, tenantId, utenteId, correlationId } = comando
     const numeroFir = fir.rentriNumeroFir as string
+    // Riletto dopo la riconciliazione e prima di /azioni: se da qui al POST qualcun altro invia, il
+    // compare-and-set di `registraInvio` ferma questa richiesta.
+    const storico = await this.eventi.elenca(tenantId, firId)
+    const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
 
     const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
@@ -283,6 +322,9 @@ export class TrasbordoTotaleRentriUseCase {
           'azienda: non si può inviarne un altro da qui.'
       )
     }
+    if (riconciliazione.adottato) {
+      throw this.giaRegistrato(riconciliazione.adottato)
+    }
     if (!proposte.has(OPERAZIONE_INVIO)) {
       throw DomainException.businessRuleViolation(
         'OPERAZIONE_NON_DISPONIBILE',
@@ -290,18 +332,28 @@ export class TrasbordoTotaleRentriUseCase {
       )
     }
 
+    const confermato = this.verificaConferma(comando, corpo, storico, riconciliazione)
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte.
-    await this.eventi.registra({
-      tenantId,
-      firId,
-      operazione: OPERAZIONE_INVIO,
-      payload: corpo,
-      transazioneId: null,
-      esito: 'INVIATA',
-      dettaglioEnte: "in invio all'ente",
-      statoFormularioDopo: null,
-      utenteId: utenteId ?? null,
-    })
+    const inviata = await this.eventi.registraInvio(
+      {
+        tenantId,
+        firId,
+        operazione: OPERAZIONE_INVIO,
+        payload: corpo,
+        transazioneId: null,
+        esito: 'INVIATA',
+        dettaglioEnte: conTraccia(confermato, "in invio all'ente"),
+        statoFormularioDopo: null,
+        utenteId: utenteId ?? null,
+      },
+      ultimo?.id ?? null
+    )
+    if (!inviata) {
+      throw DomainException.businessRuleViolation(
+        'SESSIONE_FIRMA_IN_CORSO',
+        'Un altro trasbordo totale su questo formulario è partito nel frattempo: nessuna operazione è stata inviata, attendi qualche secondo e controlla lo storico.'
+      )
+    }
     let esito: EsitoFormulario
     try {
       esito = await this.rentriApiClient.inviaTrasbordoTotale(
@@ -313,11 +365,8 @@ export class TrasbordoTotaleRentriUseCase {
         }
       )
     } catch (errore) {
-      const rifiutoDellEnte =
-        (errore instanceof RentriApiError && !errore.retryable) ||
-        errore instanceof RispostaRentriInattesaError
-      if (rifiutoDellEnte) {
-        const dettaglio = [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+      if (eRifiutoCerto(errore)) {
+        const { nonPartita, motivo, registrato } = motivoRifiutoCerto(errore)
         await this.registraEvento({
           tenantId,
           firId,
@@ -325,11 +374,16 @@ export class TrasbordoTotaleRentriUseCase {
           payload: corpo,
           transazioneId: null,
           esito: 'RIFIUTATA',
-          dettaglioEnte: `${errore.status} ${dettaglio}`.trim(),
+          dettaglioEnte: conTraccia(confermato, registrato),
           statoFormularioDopo: null,
           utenteId: utenteId ?? null,
         })
-        throw this.rifiutato(numeroFir, dettaglio)
+        if (!nonPartita) throw this.rifiutato(numeroFir, motivo)
+        if (errore instanceof DomainException) throw errore
+        throw DomainException.businessRuleViolation(
+          'TRASBORDO_TOTALE_RENTRI_RIFIUTATO',
+          `Il trasbordo totale del formulario ${numeroFir}: ${motivo}`
+        )
       }
       // Rete, timeout o resilienza esaurita: non si sa se l'ente abbia registrato. Nessuna tratta locale; se la
       // transazione e' nota la si conserva (la riconciliazione ne interroga lo stato).
@@ -341,7 +395,10 @@ export class TrasbordoTotaleRentriUseCase {
         transazioneId:
           errore instanceof TrasmissioneRentriIncertaError ? (errore.transazioneId ?? null) : null,
         esito: 'INCERTA',
-        dettaglioEnte: errore instanceof Error ? errore.message : String(errore),
+        dettaglioEnte: conTraccia(
+          confermato,
+          errore instanceof Error ? errore.message : String(errore)
+        ),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -368,7 +425,7 @@ export class TrasbordoTotaleRentriUseCase {
         payload: corpo,
         transazioneId: esito.transazioneId ?? null,
         esito: 'RIFIUTATA',
-        dettaglioEnte: JSON.stringify(esito.validazione),
+        dettaglioEnte: conTraccia(confermato, JSON.stringify(esito.validazione)),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -414,15 +471,25 @@ export class TrasbordoTotaleRentriUseCase {
    * «Verifica con l'ente»: azione esplicita dell'utente per chiudere un invio rimasto senza esito (`INVIATA` o
    * `INCERTA`) quando non c'e' altro modo di arrivarci dall'interfaccia. Esegue SOLO la riconciliazione, sotto
    * prenotazione: nessun `/azioni`, nessun POST, nessuna authorize. Esiti: `PRESENTE` (l'ente ha il trasbordo:
-   * ACCETTATA riconciliata e tratta locale), `ASSENTE` (finestra passata e nulla presso l'ente: RIFIUTATA),
+   * ACCETTATA riconciliata e tratta locale), `ASSENTE` (finestra passata e nulla presso l'ente: l'invio resta
+   * aperto, si ripete solo con conferma; `RIFIUTATA` solo se la transazione e' conclusa con errore),
    * `NIENTE_DA_VERIFICARE`; ancora in elaborazione = 409 `TRASBORDO_TOTALE_IN_VERIFICA`.
    */
   async verifica(comando: ComandoVerificaTrasbordoTotale): Promise<EsitoVerificaTrasbordoTotale> {
     const { firId, tenantId, utenteId, correlationId } = comando
     const fir = await this.leggiFirLegato(firId, tenantId)
     await this.verificaModulo(tenantId)
-    const r = await this.riconciliaSottoPrenotazione(fir, tenantId, utenteId, correlationId)
-    return { operazione: OPERAZIONE_INVIO, ...r }
+    const { esito, trattaLocaleCreata } = await this.riconciliaSottoPrenotazione(
+      fir,
+      tenantId,
+      utenteId,
+      correlationId
+    )
+    return {
+      operazione: OPERAZIONE_INVIO,
+      esito,
+      ...(trattaLocaleCreata !== undefined && { trattaLocaleCreata }),
+    }
   }
 
   /**
@@ -582,7 +649,9 @@ export class TrasbordoTotaleRentriUseCase {
     utenteId: string | undefined,
     correlationId?: string
   ): Promise<RisultatoRiconciliazione> {
-    if (!(await this.invioSenzaEsito(tenantId, fir.id))) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
     const prenotazione = await this.prenotaInvio(tenantId, fir.id, utenteId)
     try {
       return await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
@@ -591,127 +660,192 @@ export class TrasbordoTotaleRentriUseCase {
     }
   }
 
-  /** Il nostro ultimo invio rimasto senza esito: la riga `TrasbordoTotale` piu' recente se e' `INVIATA` o `INCERTA`. */
-  private async invioSenzaEsito(tenantId: string, firId: string): Promise<EventoFirRentri | null> {
-    const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
-    for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
-      if (e.operazione === OPERAZIONE_INVIO) {
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA' ? e : null
-      }
-    }
-    return null
+  /** Il nostro invio rimasto senza esito (storico dal piu' recente). */
+  private invioSenzaEsito(storico: EventoFirRentri[]): EventoFirRentri | null {
+    return invioAperto(
+      storico,
+      OPERAZIONE_INVIO,
+      e => e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA'
+    )
   }
 
   /**
-   * Risolve un invio senza esito leggendo `dati_trasbordo_totale` dal dettaglio. E' proprio il trasbordo con
-   * lo stesso nuovo trasportatore, lo stesso inizio e lo stesso conducente, firmato o no (la firma e' del nuovo
-   * trasportatore, che puo' avere firmato prima che il mittente riconciliasse): `ACCETTATA`
-   * «riconciliata» e SOLO ORA la tratta locale (idempotente). Se non c'e' e la finestra e' passata:
-   * `RIFIUTATA` «non risulta presso l'ente», nessuna tratta. Dentro la finestra (o con la transazione ancora in
-   * elaborazione): 409 `TRASBORDO_TOTALE_IN_VERIFICA`, nessuna scrittura. Un errore di lettura si propaga.
+   * Risolve un invio senza esito: transazione (se nota), poi `dati_trasbordo_totale` del dettaglio. E' proprio
+   * il trasbordo con lo stesso nuovo trasportatore, lo stesso inizio e lo stesso conducente, firmato o no (la
+   * firma e' del nuovo trasportatore, che puo' avere firmato prima che il mittente riconciliasse): `ACCETTATA`
+   * «riconciliata» e SOLO ORA la tratta locale (idempotente). Assente entro la finestra: 409
+   * `TRASBORDO_TOTALE_IN_VERIFICA`. Assente oltre: nessuna scrittura, l'invio resta aperto. Un errore di
+   * lettura si propaga.
    */
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
-    correlationId?: string
+    correlationId?: string,
+    corpo?: TrasbordoTotaleRentri
   ): Promise<RisultatoRiconciliazione> {
-    const pendente = await this.invioSenzaEsito(tenantId, fir.id)
-    if (!pendente) return { esito: 'NIENTE_DA_VERIFICARE' }
-
-    const inviato = corpoDaPayload(pendente.payload)
-
-    let statoTransazioneNoto = false
-    if (pendente.transazioneId) {
-      const transazione = await this.rentriApiClient.leggiStatoTransazione(
-        tenantId,
-        pendente.transazioneId
-      )
-      if (transazione.stato === 'IN_ELABORAZIONE') {
-        throw this.inVerifica(
-          "L'ultimo trasbordo totale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico, corpo)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
         )
-      }
-      statoTransazioneNoto = true
+    )
+    const esame = await esaminaTransazione(
+      storico,
+      soggetto,
+      id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
+      scrivi
+    )
+    if (esame === 'IN_ELABORAZIONE') {
+      throw this.inVerifica(
+        "L'ultimo trasbordo totale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+      )
     }
+    // Transazione conclusa con errore e nessun tentativo precedente: l'ente non ha il trasbordo.
+    if (!esame && altri.length === 0) return { esito: 'ASSENTE' }
 
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
       fir.rentriNumeroFir as string
     )
     const dellEnte = trasbordoDelDettaglio(dettaglio.dati_trasbordo_totale)
-    const presente =
-      inviato !== null &&
-      dellEnte !== null &&
-      identitaSha256(dellEnte.identita) === identitaSha256(identitaDaCorpo(inviato))
-
-    const base = {
-      tenantId,
-      firId: fir.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: pendente.payload,
-      transazioneId: pendente.transazioneId,
-      utenteId: pendente.utenteId,
-    }
-    if (presente && inviato) {
-      // Esito positivo dell'ente (accertato): la tratta locale nasce ora, una volta sola.
-      const { creata, dettaglio: nota } = await this.creaTrattaLocale(
+    for (const pendente of [...(esame ? [esame.pendente] : []), ...altri]) {
+      const adottato = await this.adottaSePresente(
         fir,
         tenantId,
-        inviato,
-        null,
+        pendente,
+        dellEnte,
+        dettaglio.stato_formulario ?? null,
+        scrivi,
         correlationId
       )
-      await this.registraEvento({
-        ...base,
-        esito: 'ACCETTATA',
-        dettaglioEnte:
-          'riconciliata: trasbordo totale trovato nel dettaglio del formulario con lo stesso nuovo ' +
-          `trasportatore, lo stesso inizio e lo stesso conducente${nota ? `; ${nota}` : ''}`,
-        statoFormularioDopo: dettaglio.stato_formulario ?? null,
-      })
-      this.logger.info(
-        'Invio di trasbordo totale senza esito riconciliato: presente presso l’ente',
-        {
-          firId: fir.id,
-          tenantId,
-          eventoId: pendente.id,
-          trattaLocaleCreata: creata,
-          correlationId,
-        }
-      )
-      return { esito: 'PRESENTE', trattaLocaleCreata: creata }
+      if (adottato) return { esito: 'PRESENTE', ...adottato }
     }
+    if (!esame) return { esito: soggetto ? 'ASSENTE' : 'NIENTE_DA_VERIFICARE' }
 
+    const { pendente, ancoraInElaborazione } = esame
+    if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_TRASBORDO_MS) {
+      throw this.inVerifica(
+        "L'ultimo trasbordo totale inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere " +
+          `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_TRASBORDO_MS)}.`
+      )
+    }
+    return {
+      esito: dellEnte ? 'ALTRO_TRASBORDO' : 'ASSENTE',
+      daConfermare: pendente,
+      ancoraInElaborazione,
+      pressoEnte: dellEnte,
+      // Un solo oggetto, non un elenco: presente ma non riconosciuto = illeggibile.
+      illeggibili: dettaglio.dati_trasbordo_totale && !dellEnte ? 1 : 0,
+    }
+  }
+
+  /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
+  private daRiconciliare(storico: EventoFirRentri[], corpo?: TrasbordoTotaleRentri) {
+    return tentativiDaRiconciliare(
+      storico,
+      OPERAZIONE_INVIO,
+      identitaInvio,
+      this.invioSenzaEsito(storico),
+      corpo ? identitaSha256(identitaDaCorpo(corpo)) : null
+    )
+  }
+
+  /** Se l'ente mostra il trasbordo di quel tentativo: tratta locale e riga `ACCETTATA` «riconciliata». */
+  private async adottaSePresente(
+    fir: FIR,
+    tenantId: string,
+    pendente: EventoFirRentri,
+    dellEnte: TrasbordoDellEnte | null,
+    statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
+    correlationId?: string
+  ): Promise<{ trattaLocaleCreata: boolean; adottato: TrasbordoTotaleRentri } | null> {
+    const inviato = corpoDaPayload(pendente.payload)
     if (
-      !statoTransazioneNoto &&
-      Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_TRASBORDO_MS
+      inviato === null ||
+      dellEnte === null ||
+      identitaSha256(dellEnte.identita) !== identitaSha256(identitaDaCorpo(inviato))
     ) {
-      throw this.inVerifica(
-        "L'ultimo trasbordo totale inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere ancora in elaborazione. Riprova fra qualche minuto."
-      )
+      return null
     }
-    if (statoTransazioneNoto && dellEnte) {
-      // La transazione e' conclusa e l'ente mostra un trasbordo che non e' il nostro: non si adotta nulla e non
-      // si reinvia (ne' il contratto ne' /azioni consentirebbero un secondo).
-      throw this.inVerifica(
-        "L'ente mostra un trasbordo totale diverso da quello inviato dalla tua azienda: controlla il formulario sul portale RENTRI."
+    // Esito positivo dell'ente (accertato): la tratta locale nasce ora, una volta sola.
+    const { creata, dettaglio: nota } = await this.creaTrattaLocale(
+      fir,
+      tenantId,
+      inviato,
+      null,
+      correlationId
+    )
+    await scrivi(
+      rigaDiRiconciliazione(
+        pendente,
+        'ACCETTATA',
+        'riconciliata: trasbordo totale trovato nel dettaglio del formulario con lo stesso nuovo ' +
+          `trasportatore, lo stesso inizio e lo stesso conducente${nota ? `; ${nota}` : ''}`,
+        statoFormularioDopo
       )
-    }
-    await this.registraEvento({
-      ...base,
-      esito: 'RIFIUTATA',
-      dettaglioEnte:
-        'riconciliata: il trasbordo totale inviato senza esito non risulta presso l’ente (nessun trasbordo con lo stesso nuovo trasportatore, inizio e conducente)',
-      statoFormularioDopo: dettaglio.stato_formulario ?? null,
-    })
-    this.logger.info('Invio di trasbordo totale senza esito riconciliato: assente presso l’ente', {
+    )
+    this.logger.info('Invio di trasbordo totale senza esito riconciliato: presente presso l’ente', {
       firId: fir.id,
       tenantId,
       eventoId: pendente.id,
+      trattaLocaleCreata: creata,
       correlationId,
     })
-    return { esito: dellEnte ? 'ALTRO_TRASBORDO' : 'ASSENTE' }
+    return { trattaLocaleCreata: creata, adottato: inviato }
+  }
+
+  /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
+  private verificaConferma(
+    comando: ComandoTrasbordoTotale,
+    corpo: TrasbordoTotaleRentri,
+    storico: EventoFirRentri[],
+    { daConfermare, ancoraInElaborazione, pressoEnte, illeggibili }: RisultatoRiconciliazione
+  ): string | null {
+    if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
+      throw this.inVerifica(
+        'Nel frattempo un altro invio del trasbordo totale ha cambiato la situazione: riprova fra qualche minuto.'
+      )
+    }
+    if (!daConfermare) return null
+    const inviato = corpoDaPayload(daConfermare.payload)
+    const tentativo = esigiConferma({
+      rule: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+      cosa: inviato ? descriviTrasbordo(inviato) : 'un trasbordo totale',
+      oraPressoEnte: pressoEnte
+        ? "ora l'ente mostra un trasbordo totale diverso."
+        : "ora l'ente non mostra nessun trasbordo totale.",
+      ancoraInElaborazione,
+      tentativo: daConfermare,
+      voci: pressoEnte
+        ? [`${identitaSha256(pressoEnte.identita)}:${pressoEnte.firmato ? 1 : 0}`]
+        : [],
+      conferma: comando.reinvioConfermato,
+      illeggibili,
+    })
+    this.logger.info('Nuovo invio di trasbordo totale confermato dopo un invio senza esito', {
+      firId: comando.firId,
+      tenantId: comando.tenantId,
+      utenteId: comando.utenteId,
+      tentativo,
+    })
+    return tentativo
+  }
+
+  private giaRegistrato(corpo: TrasbordoTotaleRentri): DomainException {
+    return DomainException.businessRuleViolation(
+      'TRASBORDO_TOTALE_GIA_REGISTRATO',
+      `Risulta già registrato presso l'ente ${descriviTrasbordo(corpo)}: non è stato inviato di nuovo. ` +
+        'Controlla lo storico del formulario.'
+    )
   }
 
   /**
@@ -1023,6 +1157,19 @@ function identitaSha256(i: IdentitaTrasbordo): string {
   return createHash('sha256')
     .update(JSON.stringify([i.codiceFiscale, i.inizio, i.conducente]), 'utf8')
     .digest('hex')
+}
+
+const identitaInvio: IdentitaInvio = payload => {
+  const corpo = corpoDaPayload(payload)
+  return corpo && identitaSha256(identitaDaCorpo(corpo))
+}
+
+/** Il trasbordo in parole, per i messaggi. */
+function descriviTrasbordo(corpo: TrasbordoTotaleRentri): string {
+  return (
+    `il trasbordo totale a «${corpo.trasportatore.denominazione}» con inizio trasporto ` +
+    dataOraItaliana(new Date(istanteIso(corpo.presa_in_carico.data_ora_inizio_trasporto) as number))
+  )
 }
 
 function conducenteNormalizzato(nome: unknown, cognome: unknown): string {

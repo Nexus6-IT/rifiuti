@@ -826,6 +826,212 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
     })
 
+    describe('dopo un invio senza esito si ripete solo con conferma', () => {
+      async function conInvioPerso(
+        o: Opzioni = {},
+        opzioni: { eta?: number; transazioneId?: string } = {}
+      ) {
+        const a = conFiglioLegato({ trasbordiEnte: [], ...o })
+        a.figlio.emetti('FIR-F', { firmatario: 'X', timestamp: new Date(), certificato: 'c' })
+        a.figlio.markRENTRISynced(NUMERO_FIGLIO)
+        const riga = await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: NUMERO_FIGLIO },
+          transazioneId: opzioni.transazioneId ?? null,
+          esito: 'INCERTA',
+          dettaglioEnte: 'timeout',
+          statoFormularioDopo: null,
+          utenteId: 'u1',
+        })
+        riga.createdAt = new Date(Date.now() - (opzioni.eta ?? 3600_000))
+        a.getAzioni.execute.mockReset()
+        a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+        return { ...a, riga }
+      }
+      const domanda = async (
+        a: ReturnType<typeof ambiente>,
+        extra: Record<string, unknown> = {}
+      ) => {
+        const errore = await a.useCase.riprendi({ ...cmd(), ...extra }).then(
+          () => {
+            throw new Error('attesa la domanda di conferma')
+          },
+          (e: { metadata: Record<string, any> }) => e
+        )
+        expect(errore.metadata?.rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+        return errore
+      }
+
+      it('assente oltre la finestra: domanda senza POST; confermata, un POST con la traccia', async () => {
+        const a = await conInvioPerso()
+        const errore = await domanda(a)
+        expect(errore.metadata.conferma.tentativo).toBe(a.riga.id)
+        expect(errore.metadata.details).toContain(NUMERO_FIGLIO)
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+        expect(await esiti(a)).toEqual(['INCERTA'])
+
+        await a.useCase.riprendi({ ...cmd(), reinvioConfermato: errore.metadata.conferma })
+
+        expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+        expect(await esiti(a)).toEqual(['INCERTA', 'INVIATA', 'ACCETTATA'])
+        expect(a.eventi.righe[1].dettaglioEnte).toContain(a.riga.id)
+        expect(a.creaFiglio.execute).not.toHaveBeenCalled()
+      })
+
+      it('stato della transazione illeggibile per sempre (403): «Riprova» chiede', async () => {
+        const a = await conInvioPerso({}, { transazioneId: 'tr-403' })
+        a.client.leggiStatoTransazione.mockRejectedValue(
+          new RentriApiError(403, 'Forbidden', undefined, false)
+        )
+        await domanda(a)
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+        const a = await conInvioPerso({ trasbordiEnte: [{ altro: 1 }] })
+        const errore = await domanda(a)
+        expect(errore.metadata.details).toContain('non riesce a leggere')
+        expect(errore.metadata.details).not.toContain('non mostra nessun')
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+        const a = await conInvioPerso()
+        const { conferma } = (await domanda(a)).metadata
+        a.client.inviaTrasbordoParziale.mockRejectedValueOnce(
+          new RentriApiError(429, 'Troppe richieste', undefined, true)
+        )
+        await expect(
+          a.useCase.riprendi({ ...cmd(), reinvioConfermato: conferma })
+        ).rejects.toMatchObject({ metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' } })
+        expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+        expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+      })
+
+      it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+        const a = await conInvioPerso({ trasbordiEnte: [{ numero_fir: NUMERO_FIGLIO }] })
+        const vero = a.client.leggiFormulario.getMockImplementation() as (
+          ...x: unknown[]
+        ) => Promise<unknown>
+        let letture = 0
+        a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+          if (++letture === 2) {
+            await a.eventi.registra({
+              tenantId: TENANT,
+              firId: ORIGINE_ID,
+              operazione: 'TrasbordoParziale',
+              payload: { numero_fir: 'UN-ALTRO' },
+              transazioneId: null,
+              esito: 'INCERTA',
+              dettaglioEnte: 'altro processo',
+              statoFormularioDopo: null,
+              utenteId: 'u2',
+            })
+          }
+          return vero(...x)
+        })
+        await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_PARZIALE_IN_VERIFICA' }),
+        })
+        expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it('conferma superata: si chiede di nuovo', async () => {
+        const a = await conInvioPerso()
+        const prima = (await domanda(a)).metadata.conferma
+        a.client.leggiFormulario.mockResolvedValue({
+          dati_trasbordi_parziali: [{ numero_fir: 'ALTRO', dati_firma: null }],
+        })
+        const dopo = (await domanda(a, { reinvioConfermato: prima })).metadata.conferma
+        expect(dopo.pressoEnte).not.toBe(prima.pressoEnte)
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['meno di 24 ore', 'TRASBORDO_PARZIALE_IN_VERIFICA', 24 * 3600_000 - 60_000],
+        ['oltre 24 ore', 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE', 24 * 3600_000 + 60_000],
+      ])('transazione in elaborazione da %s: %s', async (_n, rule, eta) => {
+        const a = await conInvioPerso({}, { eta, transazioneId: 'tr-x' })
+        a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
+        await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({ metadata: { rule } })
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it('la transazione si conclude fra le due letture del dettaglio: riconciliato, zero POST', async () => {
+        const a = await conInvioPerso({}, { transazioneId: 'tr-x' })
+        let conclusa = false
+        a.client.leggiStatoTransazione.mockImplementation(async () => {
+          conclusa = true
+          return { stato: 'COMPLETATA', esito: { errore: false, validazione: [] } }
+        })
+        a.client.leggiFormulario.mockImplementation(async () => ({
+          dati_trasbordi_parziali: conclusa ? [{ numero_fir: NUMERO_FIGLIO }] : [],
+        }))
+
+        await a.useCase.riprendi(cmd())
+
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+        expect(await esiti(a)).toEqual(['INCERTA', 'ACCETTATA'])
+      })
+
+      it('transazione conclusa con errore: si invia senza domanda', async () => {
+        const a = await conInvioPerso({}, { transazioneId: 'tr-x' })
+        a.client.leggiStatoTransazione.mockResolvedValue({
+          stato: 'COMPLETATA',
+          esito: { errore: true, validazione: [] },
+        })
+        await a.useCase.riprendi(cmd())
+        expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+        expect(await esiti(a)).toEqual(['INCERTA', 'RIFIUTATA', 'INVIATA', 'ACCETTATA'])
+      })
+
+      it('429 esaurito: RIFIUTATA, al tentativo dopo nessuna domanda', async () => {
+        const a = conFiglioLegato({ trasbordiEnte: [] })
+        a.getAzioni.execute.mockReset()
+        a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+        a.client.inviaTrasbordoParziale.mockRejectedValueOnce(
+          new RentriApiError(429, 'Troppe richieste', undefined, true)
+        )
+        await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
+          metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' },
+        })
+        await a.useCase.riprendi(cmd())
+        expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(2)
+      })
+    })
+
+    it('un invio altrui chiuso mentre si legge l ente non passa il compare-and-set: nessun secondo POST', async () => {
+      const a = conFiglioLegato({ trasbordiEnte: [] })
+      a.figlio.emetti('FIR-F', { firmatario: 'X', timestamp: new Date(), certificato: 'c' })
+      a.figlio.markRENTRISynced(NUMERO_FIGLIO)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+      const anagrafica = await a.trasportatori.findById()
+      // L'altro processo scrive mentre questo costruisce il corpo, dopo aver letto il dettaglio.
+      a.trasportatori.findById.mockImplementationOnce(async () => {
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: NUMERO_FIGLIO },
+          transazioneId: null,
+          esito: 'ACCETTATA',
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: 'u2',
+        })
+        return anagrafica
+      })
+
+      await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
+        metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' },
+      })
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
     it('il figlio di un altro FIR d origine non si riprende da qui (404)', async () => {
       const a = ambiente()
       a.trasbordi.legami.set(FIGLIO_ID, {
@@ -841,6 +1047,168 @@ describe('TrasbordoParzialeRentriUseCase', () => {
     it('un FIR che non e figlio di nessun trasbordo non si riprende (404)', async () => {
       const a = ambiente()
       await expect(a.useCase.riprendi(cmd())).rejects.toThrow(/non trovato|not found/i)
+    })
+  })
+
+  describe('nuovo trasbordo con la dichiarazione di un figlio annullato ancora incerta', () => {
+    const VECCHIO = 'BCDFGH00050ZH'
+    async function conAnnullatoIncerto(
+      o: Opzioni = {},
+      opzioni: { eta?: number; transazioneId?: string } = {}
+    ) {
+      const a = ambiente({
+        figliEsistenti: [{ firId: 'fir-annullato', quantita: 300, numero: VECCHIO, creato: 1 }],
+        ...o,
+      })
+      a.trasbordi.annullati.add('fir-annullato')
+      const riga = await a.eventi.registra({
+        tenantId: TENANT,
+        firId: ORIGINE_ID,
+        operazione: 'TrasbordoParziale',
+        payload: { numero_fir: VECCHIO },
+        transazioneId: opzioni.transazioneId ?? null,
+        esito: 'INCERTA',
+        dettaglioEnte: 'timeout',
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      })
+      riga.createdAt = new Date(Date.now() - (opzioni.eta ?? 3600_000))
+      return { ...a, riga }
+    }
+    const errore = (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) =>
+      a.useCase.invia(comando(extra)).then(
+        () => {
+          throw new Error('atteso un errore')
+        },
+        (e: { metadata: Record<string, any> }) => e.metadata
+      )
+    const nienteDiNuovo = (a: ReturnType<typeof ambiente>) => {
+      expect(a.creaFiglio.execute).not.toHaveBeenCalled()
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    }
+
+    it('l ente ha quel trasbordo: 409 GIA_REGISTRATO senza creare nulla, storico chiuso; poi si procede', async () => {
+      const a = await conAnnullatoIncerto({ trasbordiEnte: [{ numero_fir: VECCHIO }] })
+      const e = await errore(a)
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_GIA_REGISTRATO')
+      expect(e.details).toContain(VECCHIO)
+      expect(e.details).toMatch(/residua/)
+      nienteDiNuovo(a)
+      expect(await esiti(a)).toEqual(['INCERTA', 'ACCETTATA'])
+
+      a.client.leggiFormulario.mockResolvedValue({
+        stato_formulario: 'FirmaTrasbordoParziale',
+        dati_trasbordi_parziali: [{ numero_fir: VECCHIO }],
+      })
+      await a.useCase.invia(comando({ quantitaTrasbordata: 100 }))
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['senza transazione, entro la finestra', undefined, 60_000],
+      ['transazione in elaborazione da meno di 24 ore', 'tr-x', 3600_000],
+    ])('%s: IN_VERIFICA, nessun figlio', async (_n, transazioneId, eta) => {
+      const a = await conAnnullatoIncerto({}, { transazioneId, eta })
+      a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
+      expect((await errore(a)).rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      nienteDiNuovo(a)
+    })
+
+    it('oltre la finestra: domanda senza creare nulla; confermata, un figlio e un POST con la traccia; poi non richiede', async () => {
+      const a = await conAnnullatoIncerto()
+      const e = await errore(a)
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+      expect(e.conferma.tentativo).toBe(a.riga.id)
+      expect(e.details).toContain(VECCHIO)
+      nienteDiNuovo(a)
+
+      await a.useCase.invia(comando({ reinvioConfermato: e.conferma }))
+
+      expect(a.creaFiglio.execute).toHaveBeenCalledTimes(1)
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+      expect(a.eventi.righe[1].dettaglioEnte).toContain(a.riga.id)
+
+      // La conferma resta scritta nello storico: un trasbordo successivo non la richiede.
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+      a.trasbordi.figli.set(FIGLIO_ID, {
+        firId: FIGLIO_ID,
+        numeroProgressivo: null,
+        numeroFirRentri: NUMERO_FIGLIO,
+        statoFormularioRentri: null,
+        quantita: 400,
+        unitaMisura: 'kg',
+        causale: 'Guasto',
+      })
+      await a.useCase.invia(comando({ quantitaTrasbordata: 100 })).catch(x => {
+        expect(x.metadata.rule).not.toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+      })
+    })
+
+    it('la stessa conferma ripetuta dopo un invio riuscito: 409, nessun altro figlio ne POST', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      await a.useCase.invia(comando({ reinvioConfermato: conferma }))
+      a.creaFiglio.execute.mockClear()
+      a.client.inviaTrasbordoParziale.mockClear()
+
+      const e = await errore(a, { reinvioConfermato: conferma })
+
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      expect(e.details).toContain('già stata usata')
+      nienteDiNuovo(a)
+    })
+
+    it('un altro usa la conferma mentre si crea il figlio: nessun secondo POST', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      const crea = a.creaFiglio.execute.getMockImplementation()!
+      a.creaFiglio.execute.mockImplementationOnce(async c => {
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: 'BCDFGH00070ZH' },
+          transazioneId: null,
+          esito: 'INVIATA',
+          dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.riga.id}. in invio`,
+          statoFormularioDopo: null,
+          utenteId: 'u2',
+        })
+        return crea(c)
+      })
+
+      const e = await errore(a, { reinvioConfermato: conferma })
+
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      expect(e.details).toContain('già stata usata')
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
+    it('confermato e poi rifiutato con certezza: il vecchio tentativo resta aperto e si chiede ancora', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      a.client.inviaTrasbordoParziale.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      expect((await errore(a, { reinvioConfermato: conferma })).rule).toBe(
+        'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO'
+      )
+      // Il figlio nuovo ora e' pendente ma annullato: si ripete un trasbordo.
+      a.trasbordi.annullati.add(FIGLIO_ID)
+      a.creaFiglio.execute.mockClear()
+      a.client.inviaTrasbordoParziale.mockClear()
+      expect((await errore(a)).rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+      nienteDiNuovo(a)
+    })
+
+    it('la transazione si e conclusa con errore: si procede senza domanda', async () => {
+      const a = await conAnnullatoIncerto({}, { transazioneId: 'tr-x' })
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [] },
+      })
+      await a.useCase.invia(comando())
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
     })
   })
 

@@ -14,10 +14,23 @@ import {
   RENTRIApiClient,
   TrasmissioneRentriIncertaError,
 } from '../../infrastructure/rentri/rentri-api.client'
+import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import {
-  RentriApiError,
-  RispostaRentriInattesaError,
-} from '../../infrastructure/rentri/rentri-http-resilienza'
+  ConfermaReinvio,
+  accettataInPrecedenza,
+  conTraccia,
+  eRifiutoCerto,
+  esaminaTransazione,
+  esigiConferma,
+  invioAperto,
+  quandoSiPotraDecidere,
+  IdentitaInvio,
+  tentativiDaRiconciliare,
+  vociIlleggibili,
+  motivoRifiutoCerto,
+  oraDiRiprova,
+  rigaDiRiconciliazione,
+} from './reinvio-da-confermare'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
@@ -32,7 +45,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -80,6 +93,8 @@ export interface ComandoAnnotazione {
   tenantId: string
   /** Testo libero, 1..10.000 caratteri (non solo spazi). Si invia cosi' com'e', senza ritocchi. */
   testo: string
+  /** La risposta alla domanda `ANNOTAZIONE_REINVIO_DA_CONFERMARE`: il `details.conferma` ricevuto, com'e'. */
+  reinvioConfermato?: ConfermaReinvio
   utenteId?: string
   correlationId?: string
   /** Solo per i test: v. `ComandoCompletaOperazioneConFirma.attesaMassimaMs`. */
@@ -125,6 +140,19 @@ export interface EsitoAnnotazione {
   firma: EsitoFirmaAnnotazione
 }
 
+/** Che cosa resta dopo la riconciliazione di un invio senza esito. */
+interface Riconciliazione {
+  /** Il testo rimasto senza esito che l'ente mostra: adottato, questa richiesta non invia. */
+  adottato?: string
+  /** L'invio che l'ente non mostra oltre la finestra: resta aperto, si ripete solo con conferma. */
+  daConfermare?: EventoFirRentri
+  /** La sua transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  /** Le annotazioni del dettaglio letto. */
+  annotazioni?: AnnotazioneDellEnte[]
+  illeggibili?: number
+}
+
 /**
  * Annotazione di un FIR digitale in viaggio (FIR in viaggio, P4): un testo libero che un soggetto del FIR
  * aggiunge al formulario, firmato con la firma remota RENTRI. Ammessa durante il viaggio e dopo
@@ -149,14 +177,14 @@ export interface EsitoAnnotazione {
  * **Ciclo di vita dell'invio nello storico** (`operazione = 'Annotazione'`, solo inserimenti):
  * - `INVIATA` scritta PRIMA del POST, con testo e CF: se il processo muore a meta' resta la prova di cosa
  *   potrebbe essere arrivato all'ente;
- * - poi `ACCETTATA` (esito positivo), `RIFIUTATA` (rifiuto dell'ente) o `INCERTA` (rete, 5xx, timeout);
- * - un invio rimasto `INVIATA`/`INCERTA` si **riconcilia** ({@link riconciliaInvioSenzaEsito}) leggendo le
- *   annotazioni dal dettaglio del formulario: trovata non firmata, con il nostro CF e lo stesso testo (hash)
- *   -> nuova riga `ACCETTATA` «riconciliata», quindi propria e firmabile; non trovata e fuori dalla
- *   {@link FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS} -> nuova riga `RIFIUTATA` «non risulta presso l'ente» e si
- *   puo' reinviare; non trovata ma ancora dentro la finestra -> 409 `ANNOTAZIONE_IN_VERIFICA`, nessuna scrittura.
+ * - poi `ACCETTATA` (esito positivo), `RIFIUTATA` (solo un rifiuto certo) o `INCERTA`;
+ * - un invio rimasto `INVIATA`/`INCERTA` si **riconcilia** ({@link riconciliaInvioSenzaEsito}): annotazione
+ *   trovata nel dettaglio (stesso soggetto e stesso testo) -> `ACCETTATA` «riconciliata» e non si reinvia;
+ *   assente entro la {@link FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS} (o transazione in elaborazione da meno di
+ *   24 ore) -> 409 `ANNOTAZIONE_IN_VERIFICA`; assente oltre -> l'invio resta aperto e si ripete solo con
+ *   conferma (`ANNOTAZIONE_REINVIO_DA_CONFERMARE`).
  *   La riconciliazione precede SEMPRE `/azioni` di un nuovo invio e ogni `authorize` ({@link firma},
- *   {@link riprendiInvio}): nessun FIR resta bloccato da un esito ignoto, e nessun testo ignoto si firma.
+ *   {@link riprendiInvio}): nessun testo ignoto si firma.
  */
 @Injectable()
 export class AnnotazioneRentriUseCase {
@@ -204,8 +232,13 @@ export class AnnotazioneRentriUseCase {
     let statoDopo: StatoFormulario | null
     try {
       // R1: un invio precedente senza esito si risolve PRIMA di decidere se ne parte un altro.
-      await this.riconciliaInvioSenzaEsito(fir, tenantId, comando.correlationId)
-      statoDopo = await this.scrivi(fir, cf, numeroFir, comando)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(
+        fir,
+        tenantId,
+        comando.correlationId,
+        { annotazione: testo, identificativo_soggetto: cf }
+      )
+      statoDopo = await this.scrivi(fir, cf, numeroFir, comando, riconciliazione)
     } finally {
       await this.rilascia(prenotazione)
     }
@@ -252,9 +285,14 @@ export class AnnotazioneRentriUseCase {
     fir: FIR,
     cf: string,
     numeroFir: string,
-    comando: ComandoAnnotazione
+    comando: ComandoAnnotazione,
+    riconciliazione: Riconciliazione
   ): Promise<StatoFormulario | null> {
     const { firId, tenantId, testo, utenteId, correlationId } = comando
+    // Riletto dopo la riconciliazione e prima di /azioni: se da qui al POST qualcun altro invia, il
+    // compare-and-set di `registraInvio` ferma questa richiesta.
+    const storico = await this.eventi.elenca(tenantId, firId)
+    const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
 
     const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
@@ -275,6 +313,10 @@ export class AnnotazioneRentriUseCase {
           'non è tua e non puoi firmarla da qui. Aggiungi la tua quando sarà conclusa.'
       )
     }
+    if (riconciliazione.adottato !== undefined) {
+      throw this.giaRegistrata(riconciliazione.adottato)
+    }
+    await this.verificaNonGiaAccettata(fir, tenantId, cf, testo, storico)
     if (!proposte.has(OPERAZIONE_INVIO)) {
       throw DomainException.businessRuleViolation(
         'OPERAZIONE_NON_DISPONIBILE',
@@ -285,28 +327,35 @@ export class AnnotazioneRentriUseCase {
     // --- 3. Scrittura presso l'ente ---
 
     const corpo = { annotazione: testo, identificativo_soggetto: cf }
+    const confermato = this.verificaConferma(comando, corpo, storico, riconciliazione)
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte. E' cio'
     // che permette di riconciliare un invio il cui processo muore prima di registrarne l'esito.
-    await this.eventi.registra({
-      tenantId,
-      firId,
-      operazione: OPERAZIONE_INVIO,
-      payload: corpo,
-      transazioneId: null,
-      esito: 'INVIATA',
-      dettaglioEnte: "in invio all'ente",
-      statoFormularioDopo: null,
-      utenteId: utenteId ?? null,
-    })
+    const inviata = await this.eventi.registraInvio(
+      {
+        tenantId,
+        firId,
+        operazione: OPERAZIONE_INVIO,
+        payload: corpo,
+        transazioneId: null,
+        esito: 'INVIATA',
+        dettaglioEnte: conTraccia(confermato, "in invio all'ente"),
+        statoFormularioDopo: null,
+        utenteId: utenteId ?? null,
+      },
+      ultimo?.id ?? null
+    )
+    if (!inviata) {
+      throw DomainException.businessRuleViolation(
+        'SESSIONE_FIRMA_IN_CORSO',
+        "Un'altra annotazione su questo formulario è partita nel frattempo: nessuna operazione è stata inviata, attendi qualche secondo e controlla lo storico."
+      )
+    }
     let esito: EsitoFormulario
     try {
       esito = await this.rentriApiClient.inviaAnnotazione(tenantId, numeroFir, corpo)
     } catch (errore) {
-      const rifiutoDellEnte =
-        (errore instanceof RentriApiError && !errore.retryable) ||
-        errore instanceof RispostaRentriInattesaError
-      if (rifiutoDellEnte) {
-        const dettaglio = [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+      if (eRifiutoCerto(errore)) {
+        const { nonPartita, motivo, registrato } = motivoRifiutoCerto(errore)
         await this.registraEvento({
           tenantId,
           firId,
@@ -314,11 +363,16 @@ export class AnnotazioneRentriUseCase {
           payload: corpo,
           transazioneId: null,
           esito: 'RIFIUTATA',
-          dettaglioEnte: `${errore.status} ${dettaglio}`.trim(),
+          dettaglioEnte: conTraccia(confermato, registrato),
           statoFormularioDopo: null,
           utenteId: utenteId ?? null,
         })
-        throw this.rifiutata(numeroFir, dettaglio)
+        if (!nonPartita) throw this.rifiutata(numeroFir, motivo)
+        if (errore instanceof DomainException) throw errore
+        throw DomainException.businessRuleViolation(
+          'ANNOTAZIONE_RENTRI_RIFIUTATA',
+          `L'annotazione del formulario ${numeroFir}: ${motivo}`
+        )
       }
       // Rete, timeout o resilienza esaurita: non si sa se l'ente abbia registrato. Se la transazione e' nota
       // (202 ricevuto, esito non arrivato) la si conserva: la riconciliazione ne interroga lo stato (R5).
@@ -330,7 +384,10 @@ export class AnnotazioneRentriUseCase {
         transazioneId:
           errore instanceof TrasmissioneRentriIncertaError ? (errore.transazioneId ?? null) : null,
         esito: 'INCERTA',
-        dettaglioEnte: errore instanceof Error ? errore.message : String(errore),
+        dettaglioEnte: conTraccia(
+          confermato,
+          errore instanceof Error ? errore.message : String(errore)
+        ),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -365,7 +422,7 @@ export class AnnotazioneRentriUseCase {
         payload: corpo,
         transazioneId: esito.transazioneId ?? null,
         esito: 'RIFIUTATA',
-        dettaglioEnte: JSON.stringify(esito.validazione),
+        dettaglioEnte: conTraccia(confermato, JSON.stringify(esito.validazione)),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -607,128 +664,231 @@ export class AnnotazioneRentriUseCase {
     }
   }
 
-  /**
-   * Il nostro ultimo invio rimasto senza esito: la riga `Annotazione` piu' recente (dopo l'ultima firma
-   * accettata di un'annotazione) se e' `INVIATA` o `INCERTA`. Una riga successiva `ACCETTATA`/`RIFIUTATA`
-   * (esito o riconciliazione) lo chiude.
-   */
-  private async invioSenzaEsito(tenantId: string, firId: string): Promise<EventoFirRentri | null> {
-    const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
-    for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
-      if (e.operazione === OPERAZIONE_INVIO) {
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA' ? e : null
-      }
-    }
-    return null
+  /** Il nostro invio rimasto senza esito (storico dal piu' recente). */
+  private invioSenzaEsito(storico: EventoFirRentri[]): EventoFirRentri | null {
+    return invioAperto(
+      storico,
+      OPERAZIONE_INVIO,
+      e => e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA'
+    )
   }
 
   /**
-   * R1: risolve un invio senza esito leggendo le annotazioni dal dettaglio del formulario
-   * (`DatiAnnotazioneResultModel`). E' propria l'annotazione NON firmata con lo stesso soggetto e lo stesso
-   * testo (SHA-256) del payload inviato: si scrive `ACCETTATA` «riconciliata» (diventa firmabile). Se non c'e'
-   * e la {@link FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS} e' passata, si scrive `RIFIUTATA` «non risulta presso
-   * l'ente» (si puo' reinviare); dentro la finestra si risponde 409 `ANNOTAZIONE_IN_VERIFICA` senza scrivere.
-   * Un errore di lettura si propaga: nessuna decisione, l'invio resta da riconciliare.
+   * R1: risolve un invio senza esito: transazione (se nota), poi le annotazioni del dettaglio. E' la nostra
+   * l'unica non firmata con lo stesso soggetto e lo stesso testo (SHA-256), o una firmata uguale (firmata
+   * fuori da WasteFlow): `ACCETTATA` «riconciliata». Assente entro la finestra: 409, nessuna scrittura.
+   * Assente oltre: nessuna scrittura, l'invio resta aperto. Un errore di lettura si propaga.
    */
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
-    correlationId?: string
-  ): Promise<void> {
-    const pendente = await this.invioSenzaEsito(tenantId, fir.id)
-    if (!pendente) return
-
-    const inviato = (pendente.payload ?? {}) as {
-      annotazione?: unknown
-      identificativo_soggetto?: unknown
-    }
-    const testo = typeof inviato.annotazione === 'string' ? inviato.annotazione : null
-    const soggetto =
-      typeof inviato.identificativo_soggetto === 'string'
-        ? normalizzaCodiceFiscaleSoggetto(inviato.identificativo_soggetto)
-        : null
-
-    // R5: se la transazione e' nota se ne chiede lo stato all'ente invece di affidarsi solo al tempo: in
-    // elaborazione = ancora da decidere; non trovata o completata = decisione possibile subito.
-    let statoTransazioneNoto = false
-    if (pendente.transazioneId) {
-      const transazione = await this.rentriApiClient.leggiStatoTransazione(
-        tenantId,
-        pendente.transazioneId
-      )
-      if (transazione.stato === 'IN_ELABORAZIONE') {
-        throw DomainException.businessRuleViolation(
-          'ANNOTAZIONE_IN_VERIFICA',
-          "L'ultima annotazione inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto. " +
-            'Nessuna operazione è stata inviata.'
+    correlationId?: string,
+    richiesta?: unknown
+  ): Promise<Riconciliazione> {
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico, richiesta)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
         )
-      }
-      statoTransazioneNoto = true
+    )
+    const esame = await esaminaTransazione(
+      storico,
+      soggetto,
+      id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
+      scrivi
+    )
+    if (esame === 'IN_ELABORAZIONE') {
+      throw this.inVerifica(
+        "L'ultima annotazione inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+      )
     }
+    if (!esame && altri.length === 0) return {}
 
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
       fir.rentriNumeroFir as string
     )
-    // Al massimo una annotazione non firmata alla volta (`FirmaAnnotazione`): se l'ente ne mostra piu' d'una
-    // non si sa quale sia la nostra (per esempio `dati_firma` non valorizzato), e non si adotta nulla.
-    const nonFirmate = annotazioniDelDettaglio(dettaglio.dati_annotazioni).filter(a => !a.firmata)
-    const presente =
-      testo !== null &&
-      soggetto !== null &&
-      nonFirmate.length === 1 &&
-      normalizzaCodiceFiscaleSoggetto(nonFirmate[0].identificativoSoggetto) === soggetto &&
-      sha256(nonFirmate[0].testo) === sha256(testo)
-
-    const base = {
-      tenantId,
-      firId: fir.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: pendente.payload,
-      transazioneId: pendente.transazioneId,
-      utenteId: pendente.utenteId,
-    }
-    if (presente) {
-      await this.registraEvento({
-        ...base,
-        esito: 'ACCETTATA',
-        dettaglioEnte:
-          'riconciliata: annotazione trovata nel dettaglio del formulario, non firmata, con il nostro soggetto e lo stesso testo',
-        statoFormularioDopo: dettaglio.stato_formulario ?? null,
-      })
-      this.logger.info('Invio di annotazione senza esito riconciliato: presente presso l ente', {
-        firId: fir.id,
+    const annotazioni = annotazioniDelDettaglio(dettaglio.dati_annotazioni)
+    for (const pendente of [...(esame ? [esame.pendente] : []), ...altri]) {
+      const adottato = await this.adottaSePresente(
+        fir,
         tenantId,
-        eventoId: pendente.id,
-        correlationId,
-      })
-      return
+        pendente,
+        annotazioni,
+        dettaglio.stato_formulario ?? null,
+        scrivi,
+        correlationId
+      )
+      if (adottato !== null) return { adottato, annotazioni }
     }
+    if (!esame) return { annotazioni }
 
-    if (
-      !statoTransazioneNoto &&
-      Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS
-    ) {
-      throw DomainException.businessRuleViolation(
-        'ANNOTAZIONE_IN_VERIFICA',
-        "L'ultima annotazione inviata è ancora senza esito e l'ente non la mostra: potrebbe essere ancora in " +
-          'elaborazione. Riprova fra qualche minuto: nessuna operazione è stata inviata.'
+    const { pendente, ancoraInElaborazione } = esame
+    if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS) {
+      throw this.inVerifica(
+        "L'ultima annotazione inviata è ancora senza esito e l'ente non la mostra: potrebbe essere ancora " +
+          `in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS)}.`
       )
     }
-    await this.registraEvento({
-      ...base,
-      esito: 'RIFIUTATA',
-      dettaglioEnte:
-        "riconciliata: l'annotazione inviata senza esito non risulta presso l'ente (nessuna annotazione non firmata con il nostro soggetto e lo stesso testo)",
-      statoFormularioDopo: dettaglio.stato_formulario ?? null,
-    })
-    this.logger.info('Invio di annotazione senza esito riconciliato: assente presso l ente', {
+    const illeggibili = vociIlleggibili(dettaglio.dati_annotazioni, annotazioni.length)
+    return { daConfermare: pendente, annotazioni, ancoraInElaborazione, illeggibili }
+  }
+
+  /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
+  private daRiconciliare(storico: EventoFirRentri[], richiesta?: unknown) {
+    return tentativiDaRiconciliare(
+      storico,
+      OPERAZIONE_INVIO,
+      identitaAnnotazione,
+      this.invioSenzaEsito(storico),
+      richiesta === undefined ? null : identitaAnnotazione(richiesta)
+    )
+  }
+
+  /**
+   * E' la nostra l'unica annotazione non firmata con lo stesso soggetto e lo stesso testo (SHA-256), o una
+   * firmata uguale (firmata fuori da WasteFlow): riga `ACCETTATA` «riconciliata» (e di firma, se gia' firmata).
+   */
+  private async adottaSePresente(
+    fir: FIR,
+    tenantId: string,
+    pendente: EventoFirRentri,
+    annotazioni: AnnotazioneDellEnte[],
+    statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
+    correlationId?: string
+  ): Promise<string | null> {
+    const identita = identitaAnnotazione(pendente.payload)
+    if (identita === null) return null
+    const testo = (pendente.payload as { annotazione: string }).annotazione
+    const nostra = (a: AnnotazioneDellEnte) =>
+      identitaAnnotazione({
+        annotazione: a.testo,
+        identificativo_soggetto: a.identificativoSoggetto,
+      }) === identita
+    // Al massimo una annotazione non firmata alla volta (`FirmaAnnotazione`): se l'ente ne mostra piu' d'una
+    // non si sa quale sia la nostra e non si adotta quella non firmata.
+    const nonFirmate = annotazioni.filter(a => !a.firmata)
+    const daFirmare = nonFirmate.length === 1 && nostra(nonFirmate[0])
+    const firmata = !daFirmare && annotazioni.some(a => a.firmata && nostra(a))
+    if (!daFirmare && !firmata) return null
+
+    await scrivi(
+      rigaDiRiconciliazione(
+        pendente,
+        'ACCETTATA',
+        `riconciliata: annotazione trovata nel dettaglio del formulario, ${firmata ? 'firmata' : 'non firmata'}, con il nostro soggetto e lo stesso testo`,
+        statoFormularioDopo
+      )
+    )
+    // Gia' firmata: anche la riga di firma, altrimenti risulterebbe ancora da firmare.
+    if (firmata) {
+      await this.registraEvento({
+        tenantId,
+        firId: fir.id,
+        operazione: OPERAZIONE_FIRMA,
+        payload: { transazioneIdAnnotazione: pendente.transazioneId, testoSha256: sha256(testo) },
+        transazioneId: null,
+        esito: 'ACCETTATA',
+        dettaglioEnte: 'riconciliata: firmata fuori da WasteFlow',
+        statoFormularioDopo,
+        utenteId: null,
+      })
+    }
+    this.logger.info('Invio di annotazione senza esito riconciliato: presente presso l ente', {
       firId: fir.id,
       tenantId,
       eventoId: pendente.id,
       correlationId,
     })
+    return testo
+  }
+
+  /**
+   * La stessa annotazione (soggetto e testo) gia' accettata e ancora presso l'ente non si ripete: e' il
+   * secondo «Invia» dopo una riconciliazione. Se l'ente non la mostra piu' (reset dal portale) si invia.
+   */
+  private async verificaNonGiaAccettata(
+    fir: FIR,
+    tenantId: string,
+    cf: string,
+    testo: string,
+    storico: EventoFirRentri[]
+  ): Promise<void> {
+    const accettata = accettataInPrecedenza(storico, OPERAZIONE_INVIO, payload => {
+      const inviato = payload as { annotazione?: unknown } | null
+      return inviato?.annotazione === testo
+    })
+    if (!accettata) return
+    const dettaglio = await this.rentriApiClient.leggiFormulario(
+      tenantId,
+      fir.rentriNumeroFir as string
+    )
+    const presso = annotazioniDelDettaglio(dettaglio.dati_annotazioni).some(
+      a => normalizzaCodiceFiscaleSoggetto(a.identificativoSoggetto) === cf && a.testo === testo
+    )
+    if (presso) throw this.giaRegistrata(testo)
+  }
+
+  /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
+  private verificaConferma(
+    comando: ComandoAnnotazione,
+    corpo: unknown,
+    storico: EventoFirRentri[],
+    { daConfermare, ancoraInElaborazione, annotazioni = [], illeggibili }: Riconciliazione
+  ): string | null {
+    if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
+      throw this.inVerifica(
+        'Nel frattempo un altro invio dell’annotazione ha cambiato la situazione: riprova fra qualche minuto.'
+      )
+    }
+    if (!daConfermare) return null
+    const testo = (daConfermare.payload as { annotazione?: string } | null)?.annotazione
+    const tentativo = esigiConferma({
+      rule: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+      cosa: testo ? descriviAnnotazione(testo) : "un'annotazione",
+      oraPressoEnte:
+        annotazioni.length === 0
+          ? "ora l'ente non mostra nessuna annotazione."
+          : "ora l'ente non la mostra fra le annotazioni del formulario.",
+      ancoraInElaborazione,
+      tentativo: daConfermare,
+      voci: annotazioni.map(
+        a =>
+          `${normalizzaCodiceFiscaleSoggetto(a.identificativoSoggetto)}:${sha256(a.testo)}:${a.firmata ? 1 : 0}`
+      ),
+      conferma: comando.reinvioConfermato,
+      illeggibili,
+    })
+    this.logger.info("Nuovo invio dell'annotazione confermato dopo un invio senza esito", {
+      firId: comando.firId,
+      tenantId: comando.tenantId,
+      utenteId: comando.utenteId,
+      tentativo,
+    })
+    return tentativo
+  }
+
+  private giaRegistrata(testo: string): DomainException {
+    return DomainException.businessRuleViolation(
+      'ANNOTAZIONE_GIA_REGISTRATA',
+      `Risulta già registrata presso l'ente ${descriviAnnotazione(testo)}: non è stata inviata di nuovo. ` +
+        "Se devi aggiungere un'annotazione con un testo diverso, invia di nuovo."
+    )
+  }
+
+  private inVerifica(motivo: string): DomainException {
+    return DomainException.businessRuleViolation(
+      'ANNOTAZIONE_IN_VERIFICA',
+      `${motivo} Nessuna operazione è stata inviata.`
+    )
   }
 
   private async leggiFirLegato(firId: string, tenantId: string): Promise<FIR> {
@@ -812,13 +972,22 @@ export class AnnotazioneRentriUseCase {
     cf: string
   ): Promise<EventoFirRentri | null> {
     const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
+    // Una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
+      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { testoSha256?: unknown } | null)?.testoSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       // Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente: lo storico precedente non vale.
       if (OPERAZIONI_CHE_AZZERANO.includes(e.operazione) && e.esito === 'ACCETTATA') return null
       if (e.operazione === OPERAZIONE_INVIO && e.esito === 'ACCETTATA') {
-        const soggetto = (e.payload as { identificativo_soggetto?: string } | null)
-          ?.identificativo_soggetto
+        const { identificativo_soggetto: soggetto, annotazione } = (e.payload ?? {}) as {
+          identificativo_soggetto?: string
+          annotazione?: string
+        }
+        if (firmate.has(sha256(String(annotazione ?? '')))) continue
         return soggetto && normalizzaCodiceFiscaleSoggetto(soggetto) === cf ? e : null
       }
     }
@@ -940,6 +1109,11 @@ export class AnnotazioneRentriUseCase {
   }
 }
 
+/** L'annotazione in parole, per i messaggi (solo l'inizio di un testo lungo). */
+function descriviAnnotazione(testo: string): string {
+  return `l'annotazione «${testo.length > 120 ? `${testo.slice(0, 120)}…` : testo}»`
+}
+
 function sha256(testo: string): string {
   return createHash('sha256').update(testo, 'utf8').digest('hex')
 }
@@ -948,6 +1122,14 @@ interface AnnotazioneDellEnte {
   testo: string
   identificativoSoggetto: string
   firmata: boolean
+}
+
+/** Soggetto e testo: identita' di un'annotazione (l'ente non le da' altro). */
+const identitaAnnotazione: IdentitaInvio = payload => {
+  const { annotazione, identificativo_soggetto } = (payload ?? {}) as Record<string, unknown>
+  return typeof annotazione === 'string' && typeof identificativo_soggetto === 'string'
+    ? `${normalizzaCodiceFiscaleSoggetto(identificativo_soggetto)}:${sha256(annotazione)}`
+    : null
 }
 
 /**

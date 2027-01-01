@@ -3584,6 +3584,35 @@ describe('FirDetailComponent', () => {
       expect(el().querySelector(BANNER)).toBeFalsy()
     })
 
+    // r5: come il backend, una firma chiude solo l'invio con il suo stesso contenuto.
+    const firmaDi = (hash: string): EventoFirRentri => ({
+      ...eventoAnnotazione(),
+      id: 'ev-firma',
+      operazione: 'AcquisizioneFirmaAnnotazione',
+      payload: { testoSha256: hash },
+    })
+    const HASH = '68367ac9e1fdcc53ae0aa1e6cfffb452d94e441dba45f1596863c634f5735a5a'
+    const inSospeso = (...eventi: EventoFirRentri[]): string | null => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+      fixture.detectChanges()
+      return component['annotazioneDaFirmare']()
+    }
+
+    it('firma con il contenuto di un altro invio: il nostro resta da firmare', () => {
+      expect(inSospeso(firmaDi('f'.repeat(64)), eventoAnnotazione())).not.toBeNull()
+    })
+
+    it('firma con lo stesso contenuto: non c’è più nulla da firmare', () => {
+      expect(inSospeso(firmaDi(HASH), eventoAnnotazione())).toBeNull()
+    })
+
+    it('firmato l’ultimo invio, resta da firmare quello precedente diverso', () => {
+      const prima = { ...eventoAnnotazione('Seconda nota'), id: 'ev-prima' }
+      expect(inSospeso(firmaDi(HASH), eventoAnnotazione(), prima)).toContain('Seconda nota')
+    })
+
     it('R1: un invio chiuso come RIFIUTATA non e da firmare', () => {
       preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaAnnotazione', 'Reset')
       rentriFirLifecycleService.eventi.and.returnValue(
@@ -3827,6 +3856,35 @@ describe('FirDetailComponent', () => {
       component['sostaSospensione'] = sospensione
       component['sostaRipresa'] = ripresa
     }
+
+    // r5: come il backend, una firma chiude solo l'invio con il suo stesso contenuto.
+    const firmaDi = (hash: string): EventoFirRentri => ({
+      ...eventoSosta(),
+      id: 'ev-firma',
+      operazione: 'AcquisizioneFirmaSostaTecnica',
+      payload: { sostaSha256: hash },
+    })
+    const HASH = 'e83cf2fa55e5e448f69d0c9a2fe0ecdd7712557e1f8057e82cac64754aa6a3cc'
+    const inSospeso = (...eventi: EventoFirRentri[]): string | null => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+      fixture.detectChanges()
+      return component['sostaDaFirmare']()
+    }
+
+    it('firma con il contenuto di un altro invio: il nostro resta da firmare', () => {
+      expect(inSospeso(firmaDi('f'.repeat(64)), eventoSosta())).not.toBeNull()
+    })
+
+    it('firma con lo stesso contenuto: non c’è più nulla da firmare', () => {
+      expect(inSospeso(firmaDi(HASH), eventoSosta())).toBeNull()
+    })
+
+    it('firmato l’ultimo invio, resta da firmare quello precedente diverso', () => {
+      const prima = { ...eventoSosta('Piazzale B2'), id: 'ev-prima' }
+      expect(inSospeso(firmaDi(HASH), eventoSosta(), prima)).toContain('Piazzale B2')
+    })
 
     it("il pulsante «Dichiara una sosta tecnica» nasce SOLO dall'azione SostaTecnica dell'ente", () => {
       preparaFirLegato('OPERATOR', firLegato, 'SostaTecnica', 'Annotazione')
@@ -4609,12 +4667,12 @@ describe('FirDetailComponent', () => {
           'warn',
           'copia locale va completata',
         ],
-        ['ASSENTE', { esito: 'ASSENTE' }, 'warn', 'non mostra nessun trasbordo totale'],
+        ['ASSENTE', { esito: 'ASSENTE' }, 'warn', 'se lo ripeti ti chiediamo conferma'],
         [
           'ALTRO_TRASBORDO',
           { esito: 'ALTRO_TRASBORDO' },
           'warn',
-          'non mostra il trasbordo inviato',
+          'se lo ripeti ti chiediamo conferma',
         ],
         ['NIENTE_DA_VERIFICARE', { esito: 'NIENTE_DA_VERIFICARE' }, 'info', 'nessun invio'],
       ]
@@ -5456,6 +5514,393 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoParziale')).toBe(
         'Trasbordo parziale firmato'
       )
+    })
+  })
+
+  // r5: un invio rimasto senza esito si ripete solo dopo una domanda esplicita.
+  describe('Domanda prima di un reinvio', () => {
+    const firLegato: FIR = {
+      ...baseFIR,
+      rifiuto: { ...baseFIR.rifiuto, quantita: 100, unitaMisura: 'kg' },
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: 'RENTRI-000777',
+    }
+    const prima = { tentativo: 'ev-1', pressoEnte: 'a'.repeat(64) }
+    const dopo = { tentativo: 'ev-2', pressoEnte: 'b'.repeat(64) }
+    const chiede = (codice: string, message: string, conferma: object) =>
+      throwError(() => ({
+        status: 409,
+        error: { error: codice, message, details: { conferma } },
+      }))
+
+    const casi = [
+      {
+        nome: 'annotazione',
+        metodo: 'aggiungiAnnotazione' as const,
+        codice: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+        dialog: 'annotazioneDialogVisible',
+        campo: 'annotazioneTesto',
+        prepara: () => {
+          component.apriDialogAnnotazione()
+          component['annotazioneTesto'] = 'Carico pesato due volte'
+        },
+        cambia: () => (component['annotazioneTesto'] = 'altro testo'),
+        invia: () => component.confermaAnnotazione(),
+        primoInvio: (): unknown[] => ['fir-1', 'Carico pesato due volte'],
+        conConferma: (c: object): unknown[] => ['fir-1', 'Carico pesato due volte', c],
+      },
+      {
+        nome: 'sosta tecnica',
+        metodo: 'dichiaraSostaTecnica' as const,
+        codice: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+        dialog: 'sostaDialogVisible',
+        campo: 'sostaLuogo',
+        prepara: () => {
+          component.apriDialogSostaTecnica()
+          component['sostaLuogo'] = 'Area A1'
+          component['sostaSospensione'] = '2026-11-18T10:00'
+          component['sostaRipresa'] = '2026-11-18T12:30'
+        },
+        cambia: () => (component['sostaLuogo'] = 'Area B2'),
+        invia: () => component.confermaSostaTecnica(),
+        primoInvio: (): unknown[] => ['fir-1', sosta()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...sosta(), reinvioConfermato: c }],
+      },
+      {
+        nome: 'trasbordo totale',
+        metodo: 'dichiaraTrasbordoTotale' as const,
+        codice: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+        dialog: 'trasbordoDialogVisible',
+        campo: 'tbNome',
+        prepara: () => {
+          component.apriDialogTrasbordoTotale(firLegato)
+          component['tbTrasportatoreId'] = 'tr-1'
+          component['tbNome'] = 'Luca'
+          component['tbCognome'] = 'Bianchi'
+          component['tbTargaAutomezzo'] = 'FG456HI'
+          component['tbTargaRimorchio'] = ''
+          component['tbPercorso'] = ''
+          component['tbInizio'] = '2026-11-18T13:00'
+          component['tbRimorchioPrecedente'] = false
+        },
+        cambia: () => (component['tbNome'] = 'Mario'),
+        invia: () => component.confermaTrasbordoTotale(),
+        primoInvio: (): unknown[] => ['fir-1', trasbordo()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...trasbordo(), reinvioConfermato: c }],
+      },
+      {
+        nome: 'nuovo destinatario',
+        metodo: 'indicaNuovoDestinatario' as const,
+        codice: 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+        dialog: 'destinatarioDialogVisible',
+        campo: 'ndDestinatarioId',
+        prepara: () => {
+          component.apriDialogNuovoDestinatario(firLegato)
+          component['ndDestinatarioId'] = 'de-1'
+        },
+        cambia: () => (component['ndDestinatarioId'] = 'de-2'),
+        invia: () => component.confermaNuovoDestinatario(),
+        primoInvio: (): unknown[] => ['fir-1', { destinatarioId: 'de-1' }],
+        conConferma: (c: object): unknown[] => [
+          'fir-1',
+          { destinatarioId: 'de-1', reinvioConfermato: c },
+        ],
+      },
+      {
+        nome: 'ripresa del trasbordo parziale',
+        metodo: 'riprendiTrasbordoParziale' as const,
+        codice: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+        dialog: null,
+        campo: null,
+        prepara: () => undefined,
+        cambia: () => undefined,
+        invia: () => component.riprovaTrasbordoParziale(firLegato, 'fir-figlio'),
+        primoInvio: (): unknown[] => ['fir-1', 'fir-figlio'],
+        conConferma: (c: object): unknown[] => ['fir-1', 'fir-figlio', { reinvioConfermato: c }],
+      },
+      {
+        nome: 'primo invio del trasbordo parziale',
+        metodo: 'dichiaraTrasbordoParziale' as const,
+        codice: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+        dialog: 'parzialeDialogVisible',
+        campo: 'tpCausale',
+        prepara: () => {
+          component.apriDialogTrasbordoParziale(firLegato)
+          component['tpTrasportatoreId'] = 'tr-1'
+          component['tpQuantita'] = 40
+          component['tpCausale'] = 'Guasto al mezzo'
+        },
+        cambia: () => (component['tpCausale'] = 'Altra causale'),
+        invia: () => component.confermaTrasbordoParziale(),
+        primoInvio: (): unknown[] => ['fir-1', parziale()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...parziale(), reinvioConfermato: c }],
+      },
+    ]
+
+    function parziale() {
+      return { trasportatoreId: 'tr-1', quantitaTrasbordata: 40, causale: 'Guasto al mezzo' }
+    }
+
+    function sosta() {
+      return {
+        luogoStazionamento: 'Area A1',
+        dataOraSospensione: new Date('2026-11-18T10:00').toISOString(),
+        dataOraRipresa: new Date('2026-11-18T12:30').toISOString(),
+      }
+    }
+
+    function trasbordo() {
+      return {
+        trasportatoreId: 'tr-1',
+        conducenteNome: 'Luca',
+        conducenteCognome: 'Bianchi',
+        targaAutomezzo: 'FG456HI',
+        targaRimorchio: undefined,
+        percorso: undefined,
+        dataOraInizioTrasporto: new Date('2026-11-18T13:00').toISOString(),
+      }
+    }
+
+    function prepara(): jasmine.Spy {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      return spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm')
+    }
+
+    // --- DOM vero: p-dialog e p-confirmDialog aperti insieme ---
+    async function assesta(): Promise<void> {
+      fixture.detectChanges()
+      await new Promise(r => setTimeout(r, 100))
+      fixture.detectChanges()
+    }
+    const nelDom = (selettore: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(selettore)
+    const premiEsc = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true })
+      )
+    async function apriDomanda(caso: (typeof casi)[number], messaggio = 'Domanda uno') {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      ;(rentriFirLifecycleService[caso.metodo] as jasmine.Spy).and.returnValue(
+        chiede(caso.codice, messaggio, prima)
+      )
+      caso.prepara()
+      await assesta()
+      caso.invia()
+      await assesta()
+      expect(nelDom('.p-confirm-dialog')).withContext('domanda aperta').toBeTruthy()
+    }
+
+    for (const caso of casi.filter(c => c.dialog)) {
+      const aperto = () =>
+        ((component as unknown as Record<string, unknown>)[caso.dialog!] as () => boolean)()
+      const valore = () => (component as unknown as Record<string, unknown>)[caso.campo!]
+
+      it(`${caso.nome}: Esc chiude la domanda, non il dialog sotto, e i dati restano`, async () => {
+        await apriDomanda(caso)
+        const scritto = valore()
+
+        premiEsc()
+        await assesta()
+
+        expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+        expect(aperto()).toBeTrue()
+        expect(valore()).toBe(scritto)
+        expect(rentriFirLifecycleService[caso.metodo]).toHaveBeenCalledTimes(1)
+
+        // Senza la domanda, Esc torna a chiudere il dialog.
+        premiEsc()
+        await assesta()
+        expect(aperto()).toBeFalse()
+      })
+    }
+
+    for (const caso of casi.filter(c => c.dialog)) {
+      it(`${caso.nome}: a invio in corso niente Annulla, X o Esc`, async () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        fixture.detectChanges()
+        ;(rentriFirLifecycleService[caso.metodo] as jasmine.Spy).and.returnValue(NEVER)
+        caso.prepara()
+        await assesta()
+        const annulla = () =>
+          Array.from(
+            (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+              '.p-dialog-footer button'
+            )
+          ).find(b => b.textContent?.trim() === 'Annulla')!
+        expect(annulla().disabled).toBeFalse()
+        expect(nelDom('.p-dialog-header-close')).toBeTruthy()
+
+        caso.invia()
+        await assesta()
+        premiEsc()
+        await assesta()
+
+        expect(annulla().disabled).toBeTrue()
+        expect(nelDom('.p-dialog-header-close')).toBeFalsy()
+        expect(
+          ((component as unknown as Record<string, unknown>)[caso.dialog!] as () => boolean)()
+        ).toBeTrue()
+      })
+    }
+
+    it('il testo dell’utente nel messaggio si legge com’è, non diventa HTML', async () => {
+      const messaggio = 'Sosta a <b>piazzale</b> & <deposito>'
+      await apriDomanda(casi[1], messaggio)
+
+      const testo = nelDom('.p-confirm-dialog-message')!
+      expect(testo.textContent).toBe(messaggio)
+      expect(testo.children.length).toBe(0)
+    })
+
+    for (const caso of casi.filter(c => c.dialog)) {
+      it(`${caso.nome}: dopo «Non inviare» il focus torna nel dialog`, async () => {
+        await apriDomanda(caso)
+        const rifiuta = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+            '.p-confirm-dialog button'
+          )
+        ).find(b => b.textContent?.trim() === 'Non inviare')!
+
+        rifiuta.click()
+        await assesta()
+
+        expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+        expect(rentriFirLifecycleService[caso.metodo]).toHaveBeenCalledTimes(1)
+        expect(
+          nelDom('.p-dialog:not(.p-confirm-dialog)')!.contains(document.activeElement)
+        ).toBeTrue()
+      })
+    }
+
+    it('sopra il dialog della sosta: focus su «Non inviare», e il suo clic chiude solo la domanda', async () => {
+      await apriDomanda(casi[1])
+      await new Promise(r => setTimeout(r, 400))
+
+      const rifiuta = document.activeElement as HTMLElement
+      expect(rifiuta.textContent?.trim()).toBe('Non inviare')
+      expect(nelDom('.p-confirm-dialog')!.contains(rifiuta)).toBeTrue()
+      rifiuta.click()
+      await assesta()
+
+      expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+      expect(component['sostaDialogVisible']()).toBeTrue()
+      expect(component['sostaLuogo']).toBe('Area A1')
+      expect(rentriFirLifecycleService.dichiaraSostaTecnica).toHaveBeenCalledTimes(1)
+    })
+
+    for (const caso of casi) {
+      describe(caso.nome, () => {
+        const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
+        const leggi = (chiave: string) => (component as unknown as Record<string, unknown>)[chiave]
+
+        it('domanda con il messaggio del server; il sì rimanda lo stesso corpo con la conferma', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+
+          caso.invia()
+
+          // Il primo invio non porta la conferma.
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.primoInvio())
+          expect(domanda).toHaveBeenCalledTimes(1)
+          const richiesta = domanda.calls.mostRecent().args[0]
+          expect(richiesta.message).toBe('Domanda uno')
+          expect(richiesta.acceptLabel).toBe('Invia lo stesso')
+          expect(richiesta.rejectLabel).toBe('Non inviare')
+          // Invio di premuto per abitudine non deve confermare un doppione.
+          expect(richiesta.defaultFocus).toBe('reject')
+
+          // Si ripete la richiesta catturata, non i campi riletti dal dialog.
+          caso.cambia()
+          servizio().calls.reset()
+          servizio().and.returnValue(NEVER)
+          richiesta.accept!()
+
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.conConferma(prima))
+        })
+
+        it('senza il sì non parte nessuna chiamata e il dialog conserva i dati', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+          const valore = caso.campo ? leggi(caso.campo) : null
+          const letture = firService.getFIRById.calls.count()
+
+          caso.invia()
+          domanda.calls.mostRecent().args[0].reject?.()
+
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          // La domanda non cambia nulla sul server: niente ricarica.
+          expect(firService.getFIRById.calls.count()).toBe(letture)
+          if (caso.dialog && caso.campo) {
+            expect((leggi(caso.dialog) as () => boolean)()).toBeTrue()
+            expect(leggi(caso.campo)).toBe(valore)
+          }
+        })
+
+        it('se lo stato è cambiato la domanda si riapre con la nuova conferma', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+          caso.invia()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda due', dopo))
+
+          domanda.calls.mostRecent().args[0].accept!()
+
+          expect(domanda).toHaveBeenCalledTimes(2)
+          expect(domanda.calls.mostRecent().args[0].message).toBe('Domanda due')
+          servizio().calls.reset()
+          servizio().and.returnValue(NEVER)
+          domanda.calls.mostRecent().args[0].accept!()
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.conConferma(dopo))
+        })
+      })
+    }
+
+    for (const esito of ['ASSENTE', 'ALTRO_DESTINATARIO'] as const) {
+      it(`verifica del nuovo destinatario, esito ${esito}: ripetendo si chiede conferma`, () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        fixture.detectChanges()
+        rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+          of({ operazione: 'NuovoDestinatario', esito })
+        )
+        const aggiungi = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+
+        component.verificaNuovoDestinatario(firLegato)
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'warn',
+            detail: jasmine.stringContaining('se lo ripeti ti chiediamo conferma'),
+          })
+        )
+      })
+    }
+
+    it('nel DOM: la domanda mette il focus su «Non inviare»', done => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      rentriFirLifecycleService.riprendiTrasbordoParziale.and.returnValue(
+        chiede('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE', 'Domanda uno', prima)
+      )
+
+      component.riprovaTrasbordoParziale(firLegato, 'fir-figlio')
+      fixture.detectChanges()
+
+      setTimeout(() => {
+        expect(document.activeElement?.textContent?.trim()).toBe('Non inviare')
+        done()
+      }, 500)
     })
   })
 })

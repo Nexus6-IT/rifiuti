@@ -10,7 +10,10 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator'
+import { Type } from 'class-transformer'
+import { ReinvioConfermatoDto } from './reinvio-confermato.dto'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 /**
@@ -96,4 +99,14 @@ export class TrasbordoParzialeFirRentriDto {
   @IsOptional()
   @IsString()
   correlationId?: string
+
+  @ApiPropertyOptional({
+    type: ReinvioConfermatoDto,
+    description:
+      'Solo dopo un 409 TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE: il suo details.conferma.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ReinvioConfermatoDto)
+  reinvioConfermato?: ReinvioConfermatoDto
 }

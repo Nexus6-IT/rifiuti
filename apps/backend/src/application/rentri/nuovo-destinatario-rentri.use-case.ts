@@ -14,9 +14,19 @@ import {
   TrasmissioneRentriIncertaError,
 } from '../../infrastructure/rentri/rentri-api.client'
 import {
-  RentriApiError,
-  RispostaRentriInattesaError,
-} from '../../infrastructure/rentri/rentri-http-resilienza'
+  ConfermaReinvio,
+  conTraccia,
+  eRifiutoCerto,
+  esaminaTransazione,
+  esigiConferma,
+  invioAperto,
+  quandoSiPotraDecidere,
+  IdentitaInvio,
+  tentativiDaRiconciliare,
+  motivoRifiutoCerto,
+  oraDiRiprova,
+  rigaDiRiconciliazione,
+} from './reinvio-da-confermare'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
@@ -35,7 +45,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -82,6 +92,8 @@ export interface ComandoNuovoDestinatario {
   destinatarioId: string
   /** Sede del destinatario, se diversa dalla predefinita. */
   sedeId?: string
+  /** La risposta alla domanda `NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE`: il `details.conferma`, com'e'. */
+  reinvioConfermato?: ConfermaReinvio
   utenteId?: string
   correlationId?: string
 }
@@ -124,6 +136,15 @@ interface RisultatoRiconciliazione {
   esito: EsitoRiconciliazioneDestinatario
   /** Solo con `PRESENTE`: `false` se lo snapshot locale non si e' potuto salvare. */
   destinatarioLocaleCreato?: boolean
+  /** Solo con `PRESENTE`: il destinatario rimasto senza esito che l'ente mostra e che si adotta. */
+  adottato?: string
+  /** L'invio che l'ente non mostra oltre la finestra: resta aperto, si ripete solo con conferma. */
+  daConfermare?: EventoFirRentri
+  /** La sua transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  /** I destinatari successivi del dettaglio letto. */
+  pressoEnte?: IdentitaDestinatario[]
+  illeggibili?: number
 }
 
 export interface EsitoVerificaNuovoDestinatario {
@@ -216,8 +237,13 @@ export class NuovoDestinatarioRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let esito: { statoDopo: StatoFormulario | null; destinatarioLocaleCreato: boolean }
     try {
-      await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
-      esito = await this.scrivi(fir, scelto, comando)
+      const riconciliazione = await this.riconciliaInvioSenzaEsito(
+        fir,
+        tenantId,
+        correlationId,
+        scelto.corpo
+      )
+      esito = await this.scrivi(fir, scelto, comando, riconciliazione)
     } finally {
       await this.rilascia(prenotazione)
     }
@@ -234,11 +260,16 @@ export class NuovoDestinatarioRentriUseCase {
   private async scrivi(
     fir: FIR,
     scelto: DestinatarioSuccessivoRisolto,
-    comando: ComandoNuovoDestinatario
+    comando: ComandoNuovoDestinatario,
+    riconciliazione: RisultatoRiconciliazione
   ): Promise<{ statoDopo: StatoFormulario | null; destinatarioLocaleCreato: boolean }> {
     const { firId, tenantId, utenteId, correlationId } = comando
     const numeroFir = fir.rentriNumeroFir as string
     const corpo = scelto.corpo as unknown as Record<string, unknown>
+    // Riletto dopo la riconciliazione e prima di /azioni: se da qui al POST qualcun altro invia, il
+    // compare-and-set di `registraInvio` ferma questa richiesta.
+    const storico = await this.eventi.elenca(tenantId, firId)
+    const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
 
     const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
@@ -260,6 +291,13 @@ export class NuovoDestinatarioRentriUseCase {
           'azienda: non si può indicarne un altro da qui.'
       )
     }
+    if (riconciliazione.adottato !== undefined) {
+      throw DomainException.businessRuleViolation(
+        'NUOVO_DESTINATARIO_GIA_REGISTRATO',
+        `Risulta già registrato presso l'ente il nuovo destinatario «${riconciliazione.adottato}» inviato in ` +
+          'precedenza: non è stato inviato di nuovo. Controlla lo storico del formulario.'
+      )
+    }
     if (!proposte.has(OPERAZIONE_INVIO)) {
       throw DomainException.businessRuleViolation(
         'OPERAZIONE_NON_DISPONIBILE',
@@ -269,26 +307,33 @@ export class NuovoDestinatarioRentriUseCase {
 
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte. Il suo id e' la
     // chiave di idempotenza dello snapshot.
-    const inviata = await this.eventi.registra({
-      tenantId,
-      firId,
-      operazione: OPERAZIONE_INVIO,
-      payload: corpo,
-      transazioneId: null,
-      esito: 'INVIATA',
-      dettaglioEnte: "in invio all'ente",
-      statoFormularioDopo: null,
-      utenteId: utenteId ?? null,
-    })
+    const confermato = this.verificaConferma(comando, scelto.corpo, storico, riconciliazione)
+    const inviata = await this.eventi.registraInvio(
+      {
+        tenantId,
+        firId,
+        operazione: OPERAZIONE_INVIO,
+        payload: corpo,
+        transazioneId: null,
+        esito: 'INVIATA',
+        dettaglioEnte: conTraccia(confermato, "in invio all'ente"),
+        statoFormularioDopo: null,
+        utenteId: utenteId ?? null,
+      },
+      ultimo?.id ?? null
+    )
+    if (!inviata) {
+      throw DomainException.businessRuleViolation(
+        'SESSIONE_FIRMA_IN_CORSO',
+        'Un altro invio del nuovo destinatario è partito nel frattempo: nessuna operazione è stata inviata, attendi qualche secondo e controlla lo storico.'
+      )
+    }
     let esito: EsitoFormulario
     try {
       esito = await this.rentriApiClient.inviaNuovoDestinatario(tenantId, numeroFir, corpo)
     } catch (errore) {
-      const rifiutoDellEnte =
-        (errore instanceof RentriApiError && !errore.retryable) ||
-        errore instanceof RispostaRentriInattesaError
-      if (rifiutoDellEnte) {
-        const dettaglio = [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+      if (eRifiutoCerto(errore)) {
+        const { nonPartita, motivo, registrato } = motivoRifiutoCerto(errore)
         await this.registraEvento({
           tenantId,
           firId,
@@ -296,11 +341,16 @@ export class NuovoDestinatarioRentriUseCase {
           payload: corpo,
           transazioneId: null,
           esito: 'RIFIUTATA',
-          dettaglioEnte: `${errore.status} ${dettaglio}`.trim(),
+          dettaglioEnte: conTraccia(confermato, registrato),
           statoFormularioDopo: null,
           utenteId: utenteId ?? null,
         })
-        throw this.rifiutato(numeroFir, dettaglio)
+        if (!nonPartita) throw this.rifiutato(numeroFir, motivo)
+        if (errore instanceof DomainException) throw errore
+        throw DomainException.businessRuleViolation(
+          'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO',
+          `Il nuovo destinatario del formulario ${numeroFir}: ${motivo}`
+        )
       }
       // Rete, timeout o resilienza esaurita: non si sa se l'ente abbia registrato. Nessuno snapshot; se la
       // transazione e' nota la si conserva (la riconciliazione ne interroga lo stato).
@@ -312,7 +362,10 @@ export class NuovoDestinatarioRentriUseCase {
         transazioneId:
           errore instanceof TrasmissioneRentriIncertaError ? (errore.transazioneId ?? null) : null,
         esito: 'INCERTA',
-        dettaglioEnte: errore instanceof Error ? errore.message : String(errore),
+        dettaglioEnte: conTraccia(
+          confermato,
+          errore instanceof Error ? errore.message : String(errore)
+        ),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -339,7 +392,7 @@ export class NuovoDestinatarioRentriUseCase {
         payload: corpo,
         transazioneId: esito.transazioneId ?? null,
         esito: 'RIFIUTATA',
-        dettaglioEnte: JSON.stringify(esito.validazione),
+        dettaglioEnte: conTraccia(confermato, JSON.stringify(esito.validazione)),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -399,7 +452,8 @@ export class NuovoDestinatarioRentriUseCase {
    * «Verifica con l'ente»: azione esplicita dell'utente per chiudere un invio rimasto senza esito (`INVIATA` o
    * `INCERTA`). Esegue SOLO la riconciliazione, sotto prenotazione: nessun `/azioni`, nessun POST, nessuna
    * authorize. Esiti: `PRESENTE` (l'ente ha il destinatario: ACCETTATA riconciliata e snapshot locale),
-   * `ASSENTE` (finestra passata e nulla presso l'ente: RIFIUTATA), `NIENTE_DA_VERIFICARE`; ancora in
+   * `ASSENTE` (finestra passata e nulla presso l'ente: l'invio resta aperto, si ripete solo con conferma;
+   * `RIFIUTATA` solo se la transazione e' conclusa con errore), `NIENTE_DA_VERIFICARE`; ancora in
    * elaborazione = 409 `NUOVO_DESTINATARIO_IN_VERIFICA`.
    */
   async verifica(
@@ -408,8 +462,17 @@ export class NuovoDestinatarioRentriUseCase {
     const { firId, tenantId, utenteId, correlationId } = comando
     const fir = await this.leggiFirLegato(firId, tenantId)
     await this.verificaModulo(tenantId)
-    const r = await this.riconciliaSottoPrenotazione(fir, tenantId, utenteId, correlationId)
-    return { operazione: OPERAZIONE_INVIO, ...r }
+    const { esito, destinatarioLocaleCreato } = await this.riconciliaSottoPrenotazione(
+      fir,
+      tenantId,
+      utenteId,
+      correlationId
+    )
+    return {
+      operazione: OPERAZIONE_INVIO,
+      esito,
+      ...(destinatarioLocaleCreato !== undefined && { destinatarioLocaleCreato }),
+    }
   }
 
   /**
@@ -547,7 +610,9 @@ export class NuovoDestinatarioRentriUseCase {
     utenteId: string | undefined,
     correlationId?: string
   ): Promise<RisultatoRiconciliazione> {
-    if (!(await this.invioSenzaEsito(tenantId, fir.id))) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
     const prenotazione = await this.prenotaInvio(tenantId, fir.id, utenteId)
     try {
       return await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
@@ -556,65 +621,58 @@ export class NuovoDestinatarioRentriUseCase {
     }
   }
 
-  /** Il nostro ultimo invio rimasto senza esito: la riga `NuovoDestinatario` piu' recente se e' `INVIATA` o `INCERTA`. */
-  private async invioSenzaEsito(tenantId: string, firId: string): Promise<EventoFirRentri | null> {
-    const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
-    for (const e of storico) {
-      if (e.operazione === OPERAZIONE_INVIO) {
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA' ? e : null
-      }
-    }
-    return null
+  /** Il nostro invio rimasto senza esito (storico dal piu' recente). */
+  private invioSenzaEsito(storico: EventoFirRentri[]): EventoFirRentri | null {
+    return invioAperto(storico, OPERAZIONE_INVIO)
   }
 
   /**
-   * Risolve un invio senza esito leggendo `dati_destinazioni_successive` dal dettaglio. E' il nostro destinatario
-   * se l'ente ne mostra PIU' di quelli che WasteFlow ha registrato (non annullati) e l'ULTIMO ha lo stesso
-   * identificativo (codice fiscale o sito iscritto) di quello inviato: `ACCETTATA` «riconciliata» e SOLO ORA lo
-   * snapshot (idempotente), con lo stato letto applicato al FIR. Se non c'e' e la finestra e' passata:
-   * `RIFIUTATA` «non risulta presso l'ente», nessuno snapshot. Dentro la finestra (o con la transazione ancora
-   * in elaborazione): 409 `NUOVO_DESTINATARIO_IN_VERIFICA`, nessuna scrittura. Un errore di lettura si propaga.
+   * Risolve un invio senza esito: transazione (se nota), poi `dati_destinazioni_successive` del dettaglio. E' il
+   * nostro destinatario se fra le voci in piu' rispetto a quelle registrate da WasteFlow (non annullate) ce n'e'
+   * una con lo stesso identificativo (codice fiscale o sito iscritto), anche non ultima: `ACCETTATA`
+   * «riconciliata» e SOLO ORA lo snapshot (idempotente), con lo stato letto applicato al FIR. Assente entro la
+   * finestra: 409 `NUOVO_DESTINATARIO_IN_VERIFICA`. Assente oltre: nessuna scrittura, l'invio resta aperto. Un
+   * errore di lettura si propaga.
    */
   private async riconciliaInvioSenzaEsito(
     fir: FIR,
     tenantId: string,
-    correlationId?: string
+    correlationId?: string,
+    corpo?: unknown
   ): Promise<RisultatoRiconciliazione> {
-    const pendente = await this.invioSenzaEsito(tenantId, fir.id)
-    if (!pendente) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const storico = await this.eventi.elenca(tenantId, fir.id)
+    const { soggetto, altri } = this.daRiconciliare(storico, corpo)
+    if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
 
-    const inviato = identitaDaCorpo(pendente.payload)
-
-    let statoTransazioneNoto = false
     let completataSenzaErrore = false
-    if (pendente.transazioneId) {
-      const transazione = await this.rentriApiClient.leggiStatoTransazione(
-        tenantId,
-        pendente.transazioneId
-      )
-      if (transazione.stato === 'IN_ELABORAZIONE') {
-        throw this.inVerifica(
-          "L'ultimo nuovo destinatario inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
         )
-      }
-      if (transazione.stato === 'COMPLETATA' && transazione.esito.errore) {
-        // L'ente ha concluso la transazione RIFIUTANDO: nessun destinatario, senza guardare il dettaglio.
-        await this.registraEvento({
-          tenantId,
-          firId: fir.id,
-          operazione: OPERAZIONE_INVIO,
-          payload: pendente.payload,
-          transazioneId: pendente.transazioneId,
-          utenteId: pendente.utenteId,
-          esito: 'RIFIUTATA',
-          dettaglioEnte: `riconciliata: transazione conclusa dall'ente con errore: ${JSON.stringify(transazione.esito.validazione)}`,
-          statoFormularioDopo: null,
-        })
-        return { esito: 'ASSENTE' }
-      }
-      completataSenzaErrore = transazione.stato === 'COMPLETATA'
-      statoTransazioneNoto = true
+    )
+    const esame = await esaminaTransazione(
+      storico,
+      soggetto,
+      async id => {
+        const transazione = await this.rentriApiClient.leggiStatoTransazione(tenantId, id)
+        completataSenzaErrore = transazione.stato === 'COMPLETATA' && !transazione.esito.errore
+        return transazione
+      },
+      scrivi
+    )
+    if (esame === 'IN_ELABORAZIONE') {
+      throw this.inVerifica(
+        "L'ultimo nuovo destinatario inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
+          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+      )
     }
+    // Transazione conclusa con errore e nessun tentativo precedente: l'ente non ha il destinatario.
+    if (!esame && altri.length === 0) return { esito: 'ASSENTE' }
 
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
@@ -624,89 +682,154 @@ export class NuovoDestinatarioRentriUseCase {
     const tutti = await this.destinatari.elenca(tenantId, fir.id)
     const registrati = tutti.filter(d => !d.annullato)
     const ultimo = dellEnte[dellEnte.length - 1] ?? null
+    const corrisponde = (pendente: EventoFirRentri) => (voce: IdentitaDestinatario) => {
+      const inviato = identitaDaCorpo(pendente.payload)
+      return inviato !== null && stessaIdentita(voce, inviato)
+    }
     // Il processo e' morto DOPO lo snapshot e PRIMA della riga ACCETTATA: la copia locale di QUESTO invio c'e' gia'
     // (chiave = id della riga INVIATA), quindi l'ente lo ha accettato. Senza questo ramo il conteggio qui sotto
-    // lo scambierebbe per un destinatario vecchio e lo segnerebbe RIFIUTATO.
-    const giaRegistrato = tutti.some(d => d.eventoInvioId === pendente.id)
-    const presente =
-      giaRegistrato ||
-      (inviato !== null &&
-        ultimo !== null &&
-        stessaIdentita(ultimo, inviato) &&
-        // Transazione conclusa senza errore: basta il contenuto dell'ultima voce. Altrimenti si chiede anche che
-        // l'ente ne mostri piu' di quelle registrate qui (un destinatario ripetuto non va scambiato per il nostro).
-        (completataSenzaErrore || dellEnte.length > registrati.length))
-
-    const base = {
-      tenantId,
-      firId: fir.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: pendente.payload,
-      transazioneId: pendente.transazioneId,
-      utenteId: pendente.utenteId,
+    // lo scambierebbe per un destinatario vecchio.
+    const giaRegistrato = (pendente: EventoFirRentri) =>
+      tutti.some(d => d.eventoInvioId === pendente.id)
+    if (esame) {
+      const { pendente } = esame
+      const nostro = corrisponde(pendente)
+      const presente =
+        giaRegistrato(pendente) ||
+        // Fra le voci in piu' di quelle registrate qui (un destinatario ripetuto non va scambiato per il nostro).
+        dellEnte.slice(registrati.length).some(nostro) ||
+        // Transazione conclusa senza errore: basta il contenuto dell'ultima voce.
+        (completataSenzaErrore && ultimo !== null && nostro(ultimo))
+      if (presente) {
+        return this.adotta(fir, tenantId, pendente, scrivi, correlationId)
+      }
     }
-    if (presente) {
-      // Esito positivo dell'ente (accertato): lo snapshot nasce ora, una volta sola.
-      const { creato, dettaglio: nota } = await this.salvaSnapshotDaPayload(
-        fir,
-        tenantId,
-        pendente,
-        correlationId
-      )
-      // Lo stato si rilegge con `/stato` (la lettura che il contratto garantisce), non dal dettaglio.
-      const statoDopo = await this.rileggiStatoEApplica(
-        fir,
-        tenantId,
-        fir.rentriNumeroFir as string,
-        correlationId
-      )
-      await this.registraEvento({
-        ...base,
-        esito: 'ACCETTATA',
-        dettaglioEnte:
-          'riconciliata: nuovo destinatario trovato nel dettaglio del formulario con lo stesso identificativo' +
-          (nota ? `; ${nota}` : ''),
-        statoFormularioDopo: statoDopo,
-      })
-      this.logger.info(
-        'Invio di nuovo destinatario senza esito riconciliato: presente presso l’ente',
-        {
-          firId: fir.id,
-          tenantId,
-          eventoId: pendente.id,
-          destinatarioLocaleCreato: creato,
-          correlationId,
-        }
-      )
-      return { esito: 'PRESENTE', destinatarioLocaleCreato: creato }
+    // I tentativi sostituiti: l'ente puo' averli messi prima di quelli registrati qui, quindi si tolgono dalle
+    // sue voci quelle gia' registrate (per identificativo) invece di contarle.
+    const nonRegistrate = vociNonRegistrate(dellEnte, registrati)
+    for (const pendente of altri) {
+      if (giaRegistrato(pendente) || nonRegistrate.some(corrisponde(pendente))) {
+        return this.adotta(fir, tenantId, pendente, scrivi, correlationId)
+      }
     }
+    if (!esame) return { esito: soggetto ? 'ASSENTE' : 'NIENTE_DA_VERIFICARE' }
 
+    const { pendente, ancoraInElaborazione } = esame
     if (
-      !statoTransazioneNoto &&
-      Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_NUOVO_DESTINATARIO_MS
+      Date.now() - pendente.createdAt.getTime() <
+      FINESTRA_RICONCILIAZIONE_NUOVO_DESTINATARIO_MS
     ) {
       throw this.inVerifica(
-        "L'ultimo nuovo destinatario inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere ancora in elaborazione. Riprova fra qualche minuto."
+        "L'ultimo nuovo destinatario inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere " +
+          `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_NUOVO_DESTINATARIO_MS)}.`
       )
     }
-    const altro = dellEnte.length > registrati.length
-    await this.registraEvento({
-      ...base,
-      esito: 'RIFIUTATA',
-      dettaglioEnte:
-        'riconciliata: il nuovo destinatario inviato senza esito non risulta presso l’ente (nessun destinatario successivo in più con lo stesso identificativo)',
-      statoFormularioDopo: dettaglio.stato_formulario ?? null,
-    })
+    return {
+      esito: dellEnte.length > registrati.length ? 'ALTRO_DESTINATARIO' : 'ASSENTE',
+      daConfermare: pendente,
+      ancoraInElaborazione,
+      pressoEnte: dellEnte,
+      illeggibili: dellEnte.filter(v => v.codiceFiscale === null && v.numIscrSito === null).length,
+    }
+  }
+
+  /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
+  private daRiconciliare(storico: EventoFirRentri[], corpo?: unknown) {
+    return tentativiDaRiconciliare(
+      storico,
+      OPERAZIONE_INVIO,
+      identitaInvio,
+      this.invioSenzaEsito(storico),
+      corpo === undefined ? null : identitaInvio(corpo)
+    )
+  }
+
+  /** L'ente ha il destinatario di quel tentativo: snapshot, stato riletto, riga `ACCETTATA` «riconciliata». */
+  private async adotta(
+    fir: FIR,
+    tenantId: string,
+    pendente: EventoFirRentri,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
+    correlationId?: string
+  ): Promise<RisultatoRiconciliazione> {
+    // Esito positivo dell'ente (accertato): lo snapshot nasce ora, una volta sola.
+    const { creato, dettaglio: nota } = await this.salvaSnapshotDaPayload(
+      fir,
+      tenantId,
+      pendente,
+      correlationId
+    )
+    // Lo stato si rilegge con `/stato` (la lettura che il contratto garantisce), non dal dettaglio.
+    const statoDopo = await this.rileggiStatoEApplica(
+      fir,
+      tenantId,
+      fir.rentriNumeroFir as string,
+      correlationId
+    )
+    await scrivi(
+      rigaDiRiconciliazione(
+        pendente,
+        'ACCETTATA',
+        'riconciliata: nuovo destinatario trovato nel dettaglio del formulario con lo stesso identificativo' +
+          (nota ? `; ${nota}` : ''),
+        statoDopo
+      )
+    )
     this.logger.info(
-      'Invio di nuovo destinatario senza esito riconciliato: assente presso l’ente',
+      'Invio di nuovo destinatario senza esito riconciliato: presente presso l’ente',
       {
         firId: fir.id,
         tenantId,
         eventoId: pendente.id,
+        destinatarioLocaleCreato: creato,
         correlationId,
       }
     )
-    return { esito: altro ? 'ALTRO_DESTINATARIO' : 'ASSENTE' }
+    const corpo = pendente.payload as { denominazione?: unknown; codice_fiscale?: unknown } | null
+    return {
+      esito: 'PRESENTE',
+      destinatarioLocaleCreato: creato,
+      adottato: String(corpo?.denominazione ?? corpo?.codice_fiscale ?? 'indicato'),
+    }
+  }
+
+  /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
+  private verificaConferma(
+    comando: ComandoNuovoDestinatario,
+    richiesta: unknown,
+    storico: EventoFirRentri[],
+    { daConfermare, ancoraInElaborazione, pressoEnte = [], illeggibili }: RisultatoRiconciliazione
+  ): string | null {
+    if (this.daRiconciliare(storico, richiesta).soggetto?.id !== daConfermare?.id) {
+      throw this.inVerifica(
+        'Nel frattempo un altro invio del nuovo destinatario ha cambiato la situazione: riprova fra qualche minuto.'
+      )
+    }
+    if (!daConfermare) return null
+    const corpo = daConfermare.payload as { denominazione?: unknown } | null
+    const tentativo = esigiConferma({
+      rule: 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+      cosa:
+        typeof corpo?.denominazione === 'string'
+          ? `il nuovo destinatario «${corpo.denominazione}»`
+          : 'un nuovo destinatario',
+      oraPressoEnte:
+        pressoEnte.length === 0
+          ? "ora l'ente non mostra nessun destinatario successivo."
+          : "ora l'ente non lo mostra fra i destinatari successivi.",
+      ancoraInElaborazione,
+      tentativo: daConfermare,
+      voci: pressoEnte.map((v, i) => `${i}:${v.codiceFiscale ?? ''}:${v.numIscrSito ?? ''}`),
+      conferma: comando.reinvioConfermato,
+      illeggibili,
+    })
+    this.logger.info('Nuovo invio di destinatario confermato dopo un invio senza esito', {
+      firId: comando.firId,
+      tenantId: comando.tenantId,
+      utenteId: comando.utenteId,
+      tentativo,
+    })
+    return tentativo
   }
 
   /**
@@ -1039,6 +1162,27 @@ function identitaDaOggetto(dato: unknown): IdentitaDestinatario | null {
       : null
   if (codiceFiscale === null && numIscrSito === null) return null
   return { codiceFiscale, numIscrSito }
+}
+
+/** Identificativo del destinatario inviato, come chiave dei tentativi. */
+const identitaInvio: IdentitaInvio = payload => {
+  const i = identitaDaCorpo(payload)
+  return i && `${i.codiceFiscale ?? ''}|${i.numIscrSito ?? ''}`
+}
+
+/** Le voci dell'ente che non corrispondono a un destinatario gia' registrato qui (una per registrazione). */
+function vociNonRegistrate(
+  dellEnte: IdentitaDestinatario[],
+  registrati: { codiceFiscale: string | null; corpo: unknown }[]
+): IdentitaDestinatario[] {
+  const resto = [...dellEnte]
+  for (const d of registrati) {
+    const identita =
+      identitaDaCorpo(d.corpo) ?? identitaDaOggetto({ codice_fiscale: d.codiceFiscale })
+    const i = identita ? resto.findIndex(voce => stessaIdentita(voce, identita)) : -1
+    if (i >= 0) resto.splice(i, 1)
+  }
+  return resto
 }
 
 /** Il corpo inviato, riletto dal payload dello storico; `null` se senza identificativo (non si adotta a scatola chiusa). */

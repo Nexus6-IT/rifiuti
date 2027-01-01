@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { validate } from 'class-validator'
+import { ValidationPipe } from '@nestjs/common'
+import { RiprendiTrasbordoParzialeDto } from './dto/riprendi-trasbordo-parziale.dto'
 import { RentriTrasbordoParzialeController } from './rentri-trasbordo-parziale.controller'
 import { TrasbordoParzialeFirRentriDto } from './dto/trasbordo-parziale-fir-rentri.dto'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -84,6 +86,23 @@ describe('RentriTrasbordoParzialeController', () => {
       })
     })
 
+    it('reinvioConfermato passa dal DTO (whitelist) allo use case', async () => {
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const corpo = await new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }).transform(
+        { ...dto(), reinvioConfermato: conferma },
+        { type: 'body', metatype: TrasbordoParzialeFirRentriDto }
+      )
+      await controller.dichiaraTrasbordoParziale('f', corpo, 'B', 'u1', REQ)
+      expect(useCase.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+    })
+
     it('consulente VIEWER nell azienda selezionata: 403 e nessun trasbordo', async () => {
       ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
       await expect(
@@ -99,6 +118,8 @@ describe('RentriTrasbordoParzialeController', () => {
       'TRASBORDO_PARZIALE_SENZA_NUMERO_VIDIMATO',
       'TRASBORDO_PARZIALE_DA_FIRMARE',
       'TRASBORDO_PARZIALE_IN_VERIFICA',
+      'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+      'TRASBORDO_PARZIALE_GIA_REGISTRATO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_DICHIARATO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
@@ -148,6 +169,37 @@ describe('RentriTrasbordoParzialeController', () => {
   })
 
   describe('POST :id/trasbordo-parziale/:figlioId/riprendi', () => {
+    it('reinvioConfermato passa dal DTO allo use case e il 409 porta details.conferma', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      })
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const valida = (corpo: unknown) =>
+        pipe.transform(corpo, { type: 'body', metatype: RiprendiTrasbordoParzialeDto })
+      useCase.riprendi.mockRejectedValue(
+        new DomainException('Domanda.', 'BUSINESS_RULE_VIOLATION', {
+          rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+          details: 'Domanda.',
+          conferma,
+        })
+      )
+
+      const corpo = await valida({ reinvioConfermato: conferma, nuovaSessione: true })
+      const errore = await controller
+        .riprendiTrasbordoParziale('f', 'g', corpo, 'B', 'u1', REQ)
+        .catch(e => e)
+
+      expect(useCase.riprendi.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+      expect(errore).toBeInstanceOf(ConflictException)
+      expect(errore.getResponse()).toMatchObject({ details: { conferma } })
+      await expect(valida({ reinvioConfermato: { tentativo: 'x' } })).rejects.toThrow()
+    })
+
     it('riprende LO STESSO figlio, con azienda selezionata, utente e firmatario', async () => {
       useCase.riprendi.mockResolvedValue({ operazione: 'TrasbordoParziale' })
       await controller.riprendiTrasbordoParziale('f', 'g', { correlationId: 'c1' }, 'B', 'u1', REQ)

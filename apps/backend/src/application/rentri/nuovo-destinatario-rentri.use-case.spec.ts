@@ -1,3 +1,4 @@
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import { FIR, FIRStato, ParteFIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { TrasmissioneRentriIncertaError } from '../../infrastructure/rentri/rentri-api.client'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
@@ -478,7 +479,7 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toEqual([])
     })
 
-    it('l ente non mostra nulla e la finestra e passata: ASSENTE, RIFIUTATA, nessuno snapshot', async () => {
+    it('l ente non mostra nulla e la finestra e passata: ASSENTE, invio ancora aperto, nessuno snapshot', async () => {
       const a = await conInvioIncerto({ successive: [] })
       for (const r of a.eventi.righe) r.createdAt = new Date(Date.now() - 60 * 60 * 1000)
 
@@ -486,7 +487,8 @@ describe('NuovoDestinatarioRentriUseCase', () => {
 
       expect(r.esito).toBe('ASSENTE')
       expect(a.destinatari.righe).toEqual([])
-      expect((await esitiInvio(a)).slice(-1)).toEqual(['RIFIUTATA'])
+      // L'assenza non chiude l'invio: resta aperto.
+      expect(await esitiInvio(a)).toEqual(['INVIATA', 'INCERTA'])
     })
 
     it('stesso destinatario gia presente da prima (stesso numero di voci): non e il nostro invio, ASSENTE', async () => {
@@ -592,13 +594,16 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toHaveLength(2)
     })
 
-    it('M1: transazione conclusa e ultima voce dell ente di un altro: si chiude ALTRO_DESTINATARIO (nessun 409 permanente) e un nuovo invio non e piu bloccato', async () => {
+    it('M1: transazione conclusa e ultima voce dell ente di un altro: ALTRO_DESTINATARIO (nessun 409 permanente), l invio resta aperto', async () => {
       const a = await conInvioIncerto({
         successive: [
           { destinatario: { codice_fiscale: '09876543210' }, accettazione: null, dati_firma: null },
         ],
       })
-      for (const r of a.eventi.righe) if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'
+      for (const r of a.eventi.righe) {
+        if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'
+        r.createdAt = new Date(Date.now() - 60 * 60 * 1000)
+      }
       a.client.leggiStatoTransazione.mockResolvedValue({
         stato: 'COMPLETATA',
         esito: { errore: false, validazione: [], transazioneId: 'tr-1' },
@@ -608,9 +613,9 @@ describe('NuovoDestinatarioRentriUseCase', () => {
 
       expect(r.esito).toBe('ALTRO_DESTINATARIO')
       expect(a.destinatari.righe).toEqual([])
-      expect((await esitiInvio(a)).slice(-1)).toEqual(['RIFIUTATA'])
+      expect(await esitiInvio(a)).toEqual(['INVIATA', 'INCERTA'])
       expect((await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).esito).toBe(
-        'NIENTE_DA_VERIFICARE'
+        'ALTRO_DESTINATARIO'
       )
     })
 
@@ -637,6 +642,237 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       })
       expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
       expect(a.destinatari.righe).toHaveLength(1)
+    })
+  })
+
+  describe('dopo un invio senza esito si ripete solo con conferma', () => {
+    const altraVoce = {
+      destinatario: { codice_fiscale: '09876543210' },
+      accettazione: null,
+      dati_firma: null,
+    }
+    const nostraVoce = { destinatario: CORPO, accettazione: null, dati_firma: null }
+
+    async function conInvioPerso(
+      successive: unknown[],
+      opzioni: { eta?: number; transazioneId?: string } = {}
+    ) {
+      const a = ambiente({ successive })
+      a.client.inviaNuovoDestinatario.mockRejectedValueOnce(
+        new TrasmissioneRentriIncertaError(
+          'NESSUNA_RISPOSTA',
+          undefined,
+          'nuovo destinatario',
+          opzioni.transazioneId
+        )
+      )
+      await expect(a.useCase.invia(comando())).rejects.toBeDefined()
+      for (const r of a.eventi.righe) {
+        r.createdAt = new Date(Date.now() - (opzioni.eta ?? 3600_000))
+      }
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'NuovoDestinatario' }] })
+      return a
+    }
+    const domanda = async (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) => {
+      const errore = await a.useCase.invia(comando(extra)).then(
+        () => {
+          throw new Error('attesa la domanda di conferma')
+        },
+        (e: { metadata: Record<string, any> }) => e
+      )
+      expect(errore.metadata?.rule).toBe('NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE')
+      return errore
+    }
+
+    it('assente oltre la finestra: domanda senza POST; confermata, un POST con la traccia', async () => {
+      const a = await conInvioPerso([])
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('può risultare due volte')
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+      expect(await esitiInvio(a)).toEqual(['INVIATA', 'INCERTA'])
+
+      await a.useCase.invia(comando({ reinvioConfermato: errore.metadata.conferma }))
+
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
+      expect(await esitiInvio(a)).toEqual(['INVIATA', 'INCERTA', 'INVIATA', 'ACCETTATA'])
+      expect(a.eventi.righe[2].dettaglioEnte).toContain('nuovo invio confermato')
+      expect(a.destinatari.righe).toHaveLength(1)
+    })
+
+    it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+      const a = await conInvioPerso([])
+      const { conferma } = (await domanda(a)).metadata
+      a.client.inviaNuovoDestinatario.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: { rule: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO' },
+        }
+      )
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'NuovoDestinatario' }] })
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
+    })
+
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = await conInvioPerso([{ destinatario: CORPO, accettazione: null, dati_firma: null }])
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'NuovoDestinatario',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'NUOVO_DESTINATARIO_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('«Verifica con l ente» e poi invio: la domanda', async () => {
+      const a = await conInvioPerso([])
+      await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
+      await domanda(a)
+    })
+
+    it('conferma superata (l ente mostra un altro): si chiede di nuovo', async () => {
+      const presso: unknown[] = []
+      const a = await conInvioPerso(presso)
+      const prima = (await domanda(a)).metadata.conferma
+      presso.push(altraVoce)
+      const dopo = (await domanda(a, { reinvioConfermato: prima })).metadata.conferma
+      expect(dopo.pressoEnte).not.toBe(prima.pressoEnte)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['meno di 24 ore', 'NUOVO_DESTINATARIO_IN_VERIFICA', 24 * 3600_000 - 60_000],
+      ['oltre 24 ore', 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE', 24 * 3600_000 + 60_000],
+    ])('transazione in elaborazione da %s: %s', async (_n, rule, eta) => {
+      const a = await conInvioPerso([], { eta, transazioneId: 'tr-x' })
+      a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule }),
+      })
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {
+      const a = await conInvioPerso([], { transazioneId: 'tr-403' })
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'NuovoDestinatario',
+        payload: { ...CORPO, codice_fiscale: '09876543210' },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[1].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+    }
+
+    it('A incerto, B confermato e accettato, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = await conInvioPerso([])
+      await sostituisciConB(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(a.eventi.righe[1].id)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('A sostituito compare presso l ente (non ultimo) dopo B: riconosciuto nostro, uno snapshot', async () => {
+      const presso: unknown[] = []
+      const a = await conInvioPerso(presso)
+      await sostituisciConB(a)
+      presso.push(nostraVoce, altraVoce)
+      await a.destinatari.aggiungi(TENANT, FIR_ID, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'B',
+        codiceFiscale: '09876543210',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'evento-b',
+      })
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'PRESENTE',
+      })
+      expect(a.destinatari.righe).toHaveLength(2)
+    })
+
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = await conInvioPerso([{ destinatario: {} }])
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('transazione non trovata: la finestra non si salta', async () => {
+      const a = await conInvioPerso([], { eta: 1000, transazioneId: 'tr-x' })
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'NUOVO_DESTINATARIO_IN_VERIFICA' }),
+      })
+    })
+
+    it('la nostra voce non e l ultima: PRESENTE, uno snapshot solo, nessun secondo POST', async () => {
+      const a = await conInvioPerso([nostraVoce, altraVoce])
+      a.getAzioni.execute.mockResolvedValue({ azioni: [] })
+
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'NUOVO_DESTINATARIO_GIA_REGISTRATO' }),
+      })
+
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+      expect(a.destinatari.righe).toHaveLength(1)
+      expect((await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).esito).toBe(
+        'NIENTE_DA_VERIFICARE'
+      )
+    })
+
+    it.each([
+      ['429 esaurito', new RentriApiError(429, 'Troppe richieste', undefined, true)],
+      ['richiesta non partita', segnaRichiestaNonPartita(new Error('certificato scaduto'))],
+    ])('%s: RIFIUTATA, al tentativo dopo nessuna domanda', async (_n, errore) => {
+      const a = ambiente({ successive: [] })
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'NuovoDestinatario' }] })
+      a.client.inviaNuovoDestinatario.mockRejectedValueOnce(errore)
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO' }),
+      })
+      await a.useCase.invia(comando())
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
     })
   })
 

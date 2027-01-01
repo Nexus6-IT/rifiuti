@@ -5,6 +5,7 @@ import {
   TransazioneRentriNonTrovataError,
   CertificatoFirmaRemotaNonValidoError,
 } from './rentri-api.client'
+import { eRichiestaNonPartita } from './esito-incerto.error'
 import { of, throwError } from 'rxjs'
 import { AxiosResponse } from 'axios'
 
@@ -1070,6 +1071,52 @@ describe('RENTRIApiClient', () => {
       expect(mockHttpService.post).toHaveBeenCalledTimes(1)
     })
 
+    const sosta = {
+      luogo_stazionamento: 'Area di servizio',
+      data_ora_sospensione: '2026-11-18T10:00:00.000Z',
+      data_ora_ripresa: '2026-11-18T12:00:00.000Z',
+    }
+
+    it('403 su /status dopo il 202: la POST era accettata, esito incerto con la transazione (non un rifiuto)', async () => {
+      mockHttpService.post.mockReturnValue(of(risposta(202, { transazione_id: 'tx-403' })))
+      mockHttpService.get.mockReturnValue(of(risposta(403, { title: 'Non consentita' })))
+
+      const errore = await client
+        .inviaSostaTecnica('tenant-1', 'BCDFGH00001ZH', sosta, {
+          intervalloMs: 0,
+          maxTentativi: 2,
+        })
+        .catch((e: unknown) => e)
+
+      expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+      expect((errore as TrasmissioneRentriIncertaError).causa).toBe('ESITO_NON_DISPONIBILE')
+      expect((errore as TrasmissioneRentriIncertaError).transazioneId).toBe('tx-403')
+    })
+
+    it("errore di certificato prima della POST: la richiesta non e' partita", async () => {
+      const originale = new Error('certificato scaduto')
+      mockAuth.creaAuthorizationHeader.mockRejectedValue(originale)
+
+      const errore = await client
+        .inviaSostaTecnica('tenant-1', 'BCDFGH00001ZH', sosta)
+        .catch((e: unknown) => e)
+
+      expect(errore).toBe(originale)
+      expect(eRichiestaNonPartita(errore)).toBe(true)
+      expect(mockHttpService.post).not.toHaveBeenCalled()
+    })
+
+    it("nessuna risposta alla POST partita: NON e' marcata come non partita", async () => {
+      mockHttpService.post.mockReturnValue(throwError(() => new Error('timeout')))
+
+      const errore = await client
+        .inviaSostaTecnica('tenant-1', 'BCDFGH00001ZH', sosta)
+        .catch((e: unknown) => e)
+
+      expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+      expect(eRichiestaNonPartita(errore)).toBe(false)
+    })
+
     it('inviaSostaTecnica: polling esaurito dopo il 202 = ESITO_NON_DISPONIBILE con il transazioneId', async () => {
       mockHttpService.post.mockReturnValue(of(risposta(202, { transazione_id: 'tx-st' })))
       mockHttpService.get.mockReturnValue(of(risposta(200)))
@@ -1180,6 +1227,14 @@ describe('RENTRIApiClient', () => {
       expect(await client.leggiStatoTransazione('tenant-1', 'tx-3')).toEqual({
         stato: 'COMPLETATA',
         esito: { errore: true, validazione: [] },
+      })
+    })
+
+    it('leggiStatoTransazione: 303 senza Location e una risposta inattesa con il suo status', async () => {
+      mockHttpService.get.mockReturnValueOnce(of(risposta(303)))
+      await expect(client.leggiStatoTransazione('tenant-1', 'tx-4')).rejects.toMatchObject({
+        name: 'RispostaRentriInattesaError',
+        status: 303,
       })
     })
   })

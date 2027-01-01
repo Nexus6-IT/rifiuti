@@ -210,4 +210,64 @@ describe('FIR in viaggio P2 — storico fir_eventi_rentri, Postgres reale, ruolo
     const [riga] = await nelTenant(a.t, () => repo.elenca(a.t, a.fir))
     expect(riga.esito).toBe('ACCETTATA')
   })
+  describe('registraInvio: compare-and-set sull ultimo invio visto', () => {
+    const invio = (a: Azienda) =>
+      evento(a, { operazione: 'SostaTecnica', esito: 'INVIATA', transazioneId: null })
+
+    it('due invii concorrenti con lo stesso «visto»: una riga sola e un null', async () => {
+      const a = await azienda()
+      // Il blocco del FIR tenuto dal proprietario mette in coda entrambe le chiamate: la barriera e'
+      // `pg_stat_activity`, non una pausa.
+      let libera!: () => void
+      let preso!: () => void
+      const bloccato = new Promise<void>(r => (preso = r))
+      const via = new Promise<void>(r => (libera = r))
+      const blocco = owner.$transaction(
+        async tx => {
+          await tx.$queryRawUnsafe(`SELECT 1 FROM firs WHERE id = '${a.fir}' FOR UPDATE`)
+          preso()
+          await via
+        },
+        { timeout: 20000 }
+      )
+      await bloccato
+      const chiamate = [1, 2].map(() => nelTenant(a.t, () => repo.registraInvio(invio(a), null)))
+      let inAttesa = 0
+      const scadenza = Date.now() + 15000
+      while (inAttesa < 2 && Date.now() < scadenza) {
+        const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND query ILIKE '%FOR NO KEY UPDATE%'`
+        )
+        inAttesa = r.n
+        await new Promise(riprova => setTimeout(riprova, 25))
+      }
+      libera()
+      await blocco
+      const esiti = await Promise.all(chiamate)
+
+      expect(inAttesa).toBe(2)
+      expect(esiti.filter(e => e === null)).toHaveLength(1)
+      expect(await nelTenant(a.t, () => repo.elenca(a.t, a.fir))).toHaveLength(1)
+    })
+
+    it('ultimo invio superato: null; quello giusto: scrive', async () => {
+      const a = await azienda()
+      const primo = await nelTenant(a.t, () => repo.registraInvio(invio(a), null))
+      expect(primo).not.toBeNull()
+      expect(await nelTenant(a.t, () => repo.registraInvio(invio(a), null))).toBeNull()
+      // Un'altra operazione non conta.
+      await nelTenant(a.t, () => repo.registra(evento(a, { operazione: 'Trasporto' })))
+      expect(await nelTenant(a.t, () => repo.registraInvio(invio(a), primo!.id))).not.toBeNull()
+    })
+
+    it('altra azienda: nessuna riga', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      expect(
+        await nelTenant(b.t, () => repo.registraInvio(invio({ ...a, t: b.t }), null))
+      ).toBeNull()
+      expect(await nelTenant(a.t, () => repo.elenca(a.t, a.fir))).toEqual([])
+    })
+  })
 })

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { validate } from 'class-validator'
+import { ValidationPipe } from '@nestjs/common'
 import { RentriFirLifecycleController } from './rentri-fir-lifecycle.controller'
 import { AnnotazioneFirRentriDto } from './dto/annotazione-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
@@ -47,6 +48,34 @@ describe('RentriFirLifecycleController — annotazione', () => {
   })
 
   describe('POST :id/annotazione', () => {
+    it('reinvioConfermato passa dal DTO allo use case e il 409 porta details.conferma', async () => {
+      const conferma = {
+        tentativo: '6b1f8f9e-1111-4222-8333-444455556666',
+        pressoEnte: 'a'.repeat(64),
+      }
+      const corpo = await new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }).transform(
+        { ...{ testo: 'Testo' }, reinvioConfermato: conferma },
+        { type: 'body', metatype: AnnotazioneFirRentriDto }
+      )
+      annotazione.invia.mockRejectedValue(
+        new DomainException('Domanda.', 'BUSINESS_RULE_VIOLATION', {
+          rule: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+          details: 'Domanda.',
+          conferma,
+        })
+      )
+
+      const errore = await controller.aggiungiAnnotazione('f', corpo, 'B', 'u1', REQ).catch(e => e)
+
+      expect(annotazione.invia.mock.calls[0][0].reinvioConfermato).toEqual(conferma)
+      expect(errore).toBeInstanceOf(ConflictException)
+      expect(errore.getResponse()).toMatchObject({ details: { conferma } })
+    })
+
     it('passa azienda selezionata, utente, testo e correlationId allo use case', async () => {
       const esito = {
         operazione: 'Annotazione',
@@ -91,6 +120,8 @@ describe('RentriFirLifecycleController — annotazione', () => {
       'SESSIONE_FIRMA_IN_CORSO',
       'ANNOTAZIONE_IN_VERIFICA',
       'ANNOTAZIONE_ESITO_INCERTO',
+      'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+      'ANNOTAZIONE_GIA_REGISTRATA',
       'ANNOTAZIONE_DI_ALTRO_SOGGETTO',
     ])('%s: 409 con codice stabile e messaggio per l utente', async codice => {
       annotazione.invia.mockRejectedValue(

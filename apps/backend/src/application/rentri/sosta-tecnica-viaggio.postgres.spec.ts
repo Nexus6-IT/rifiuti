@@ -39,6 +39,7 @@ import { EmettiFIRUseCase } from '../fir/use-cases/emetti-fir.use-case'
 import { EmettiFIRCommand } from '../fir/commands/emetti-fir.command'
 import { SostaTecnicaRentriUseCase } from './sosta-tecnica-rentri.use-case'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
+import { EventiFirRentriRepository } from '../../infrastructure/persistence/eventi-fir-rentri.repository'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 
 describe('FIR in viaggio P5 — sosta tecnica con repository reale (Postgres reale)', () => {
@@ -267,6 +268,89 @@ describe('FIR in viaggio P5 — sosta tecnica con repository reale (Postgres rea
       ['SostaTecnica', 'ACCETTATA'],
       ['AcquisizioneFirmaSostaTecnica', 'ACCETTATA'],
     ])
+  })
+
+  it('due nuovi invii confermati insieme, senza la prenotazione a fermarli: un solo POST', async () => {
+    const firId = await firEmessoLegato()
+    const eventi = new EventiFirRentriRepository(app)
+    await nelTenant(() =>
+      eventi.registra({
+        tenantId,
+        firId,
+        operazione: 'SostaTecnica',
+        payload: CORPO,
+        transazioneId: null,
+        esito: 'INCERTA',
+        dettaglioEnte: null,
+        statoFormularioDopo: null,
+        utenteId: userId,
+      })
+    )
+    await owner.firEventoRentri.updateMany({
+      where: { firId },
+      data: { createdAt: new Date(Date.now() - 3600_000) },
+    })
+    const inviaSostaTecnica = jest
+      .fn()
+      .mockResolvedValue({ errore: false, validazione: [], transazioneId: 'tr-due' })
+    // Barriera sulle prime due chiamate a /azioni: si passa quando tutte e due hanno gia' letto lo storico
+    // (la terza e' quella della firma, dopo l'invio riuscito).
+    let attesa: (() => void)[] | null = null
+    const azioni = {
+      execute: jest.fn().mockImplementation(async () => {
+        if (attesa && attesa.length < 2) {
+          await new Promise<void>(libera => {
+            attesa!.push(libera)
+            if (attesa!.length === 2) attesa!.forEach(l => l())
+          })
+        }
+        return { azioni: [{ operazione: 'SostaTecnica' }] }
+      }),
+    }
+    // Sessioni separate: come due processi quando la prenotazione del primo e' scaduta.
+    const useCase = () =>
+      new SostaTecnicaRentriUseCase(
+        repo,
+        azioni as any,
+        {
+          inviaSostaTecnica,
+          leggiFormulario: jest.fn().mockResolvedValue({ dati_soste_tecniche: [] }),
+          leggiStato: jest.fn().mockResolvedValue({ stato_formulario: 'FirmaSostaTecnica' }),
+        } as any,
+        {} as any,
+        eventi,
+        logger(),
+        new SessioniFirmaRentriInMemoria(),
+        { moduliAttivi: jest.fn().mockResolvedValue(['fir', 'rentri']) } as any,
+        app
+      )
+    const domanda = await nelTenant(() =>
+      useCase().invia({ firId, tenantId, ...DATI, utenteId: userId })
+    ).catch(e => e)
+    expect(domanda.metadata.rule).toBe('SOSTA_TECNICA_REINVIO_DA_CONFERMARE')
+    attesa = []
+
+    const esiti = await Promise.allSettled(
+      [useCase(), useCase()].map(u =>
+        nelTenant(() =>
+          u.invia({
+            firId,
+            tenantId,
+            ...DATI,
+            utenteId: userId,
+            reinvioConfermato: domanda.metadata.conferma,
+          })
+        )
+      )
+    )
+
+    expect(inviaSostaTecnica).toHaveBeenCalledTimes(1)
+    expect(esiti.filter(e => e.status === 'rejected')).toHaveLength(1)
+    expect(
+      (esiti.find(e => e.status === 'rejected') as PromiseRejectedResult).reason
+    ).toMatchObject({ metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' } })
+    const righe = await nelTenant(() => eventi.elenca(tenantId, firId))
+    expect(righe.filter(r => r.esito === 'INVIATA')).toHaveLength(1)
   })
 
   it('il CF del tenant non e di un trasportatore del FIR salvato: 409, nessuna scrittura verso l ente, stato invariato', async () => {

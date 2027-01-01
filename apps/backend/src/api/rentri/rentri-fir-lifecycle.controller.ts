@@ -145,17 +145,23 @@ const RULE_CONFLITTO = new Set([
   'ANNOTAZIONE_IN_VERIFICA',
   // Esito ignoto (P4/P5/P6): uno stato da verificare, mai un 500 generico.
   'ANNOTAZIONE_ESITO_INCERTO',
+  'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+  'ANNOTAZIONE_GIA_REGISTRATA',
   'FIRMA_ANNOTAZIONE_NON_DISPONIBILE',
   'SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR',
   'SOSTA_TECNICA_DA_FIRMARE',
   'SOSTA_TECNICA_DI_ALTRO_SOGGETTO',
   'SOSTA_TECNICA_IN_VERIFICA',
   'SOSTA_TECNICA_ESITO_INCERTO',
+  'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+  'SOSTA_TECNICA_GIA_REGISTRATA',
   'FIRMA_SOSTA_TECNICA_NON_DISPONIBILE',
   'TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR',
   'TRASBORDO_TOTALE_DA_FIRMARE',
   'TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO',
   'TRASBORDO_TOTALE_IN_VERIFICA',
+  'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+  'TRASBORDO_TOTALE_GIA_REGISTRATO',
   // Esito ignoto: non e' un errore del server ne' un rifiuto, e' uno stato da verificare (mai un 500 generico).
   'TRASBORDO_TOTALE_ESITO_INCERTO',
   'TRASBORDO_TOTALE_FIRMA_NON_TUA',
@@ -862,7 +868,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, ANNOTAZIONE_SOGGETTO_NON_NEL_FIR, ANNOTAZIONE_DA_FIRMARE, ANNOTAZIONE_DI_ALTRO_SOGGETTO, ANNOTAZIONE_IN_VERIFICA, ANNOTAZIONE_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, ANNOTAZIONE_SOGGETTO_NON_NEL_FIR, ANNOTAZIONE_DA_FIRMARE, ANNOTAZIONE_DI_ALTRO_SOGGETTO, ANNOTAZIONE_IN_VERIFICA, ANNOTAZIONE_ESITO_INCERTO, ANNOTAZIONE_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), ANNOTAZIONE_GIA_REGISTRATA o SESSIONE_FIRMA_IN_CORSO',
   })
   async aggiungiAnnotazione(
     @Param('id') firId: string,
@@ -879,6 +885,7 @@ export class RentriFirLifecycleController {
         firId,
         tenantId,
         testo: dto.testo,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
@@ -948,7 +955,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR, SOSTA_TECNICA_DA_FIRMARE, SOSTA_TECNICA_DI_ALTRO_SOGGETTO, SOSTA_TECNICA_IN_VERIFICA, SOSTA_TECNICA_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR, SOSTA_TECNICA_DA_FIRMARE, SOSTA_TECNICA_DI_ALTRO_SOGGETTO, SOSTA_TECNICA_IN_VERIFICA, SOSTA_TECNICA_ESITO_INCERTO, SOSTA_TECNICA_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), SOSTA_TECNICA_GIA_REGISTRATA o SESSIONE_FIRMA_IN_CORSO',
   })
   async dichiaraSostaTecnica(
     @Param('id') firId: string,
@@ -967,6 +974,7 @@ export class RentriFirLifecycleController {
         luogoStazionamento: dto.luogoStazionamento,
         dataOraSospensione: dto.dataOraSospensione,
         dataOraRipresa: dto.dataOraRipresa,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
@@ -1036,7 +1044,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR, TRASBORDO_TOTALE_DA_FIRMARE, TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO, TRASBORDO_TOTALE_IN_VERIFICA, TRASBORDO_TOTALE_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR, TRASBORDO_TOTALE_DA_FIRMARE, TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO, TRASBORDO_TOTALE_IN_VERIFICA, TRASBORDO_TOTALE_ESITO_INCERTO, TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), TRASBORDO_TOTALE_GIA_REGISTRATO o SESSIONE_FIRMA_IN_CORSO',
   })
   async dichiaraTrasbordoTotale(
     @Param('id') firId: string,
@@ -1061,6 +1069,7 @@ export class RentriFirLifecycleController {
         dataOraInizioTrasporto: dto.dataOraInizioTrasporto,
         presaInCaricoRimorchioPrecedente: dto.presaInCaricoRimorchioPrecedente,
         annotazioni: dto.annotazioni,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
@@ -1209,6 +1218,8 @@ export class RentriFirLifecycleController {
           codice: rule,
           error: rule,
           message: error.metadata?.details ?? error.message,
+          // Il filtro globale espone `details`: la domanda di reinvio porta cio' che il client rimanda.
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
       // C1: l'ente non considera piu' attiva la credenziale PERSONALE di chi firma. Mai ricadere su

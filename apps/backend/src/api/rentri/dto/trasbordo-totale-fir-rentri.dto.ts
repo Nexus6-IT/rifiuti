@@ -1,5 +1,15 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator'
+import { Type } from 'class-transformer'
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ReinvioConfermatoDto } from './reinvio-confermato.dto'
 
 /**
  * Corpo di `POST rentri/fir/:id/trasbordo-totale` (FIR in viaggio, P6). Il soggetto che invia NON si riceve:
@@ -66,6 +76,16 @@ export class TrasbordoTotaleFirRentriDto {
   @IsString()
   @MaxLength(10000, { message: 'Le annotazioni possono avere al massimo 10000 caratteri.' })
   annotazioni?: string
+
+  @ApiPropertyOptional({
+    type: ReinvioConfermatoDto,
+    description:
+      'Solo dopo un 409 TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE: il suo details.conferma.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ReinvioConfermatoDto)
+  reinvioConfermato?: ReinvioConfermatoDto
 
   @ApiPropertyOptional({ description: 'Id di correlazione per tracciare la richiesta nei log' })
   @IsOptional()

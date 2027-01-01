@@ -36,11 +36,13 @@ describe('ReferenceDataSeederService', () => {
         count: jest.fn().mockResolvedValue(0),
       },
       istatComune: {
+        findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn().mockResolvedValue({}),
         count: jest.fn().mockResolvedValue(0),
       },
       cERCode: { upsert: jest.fn().mockResolvedValue({}), count: jest.fn().mockResolvedValue(0) },
       coordinateComune: {
+        findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn().mockResolvedValue({}),
         count: jest.fn().mockResolvedValue(0),
       },
@@ -169,19 +171,36 @@ describe('ReferenceDataSeederService', () => {
       })
     })
 
-    it('tabella con meno righe del CSV (seed interrotto): si completa', async () => {
-      prisma.coordinateComune.count.mockResolvedValue(1)
+    const presenti = (...codici: string[]) =>
+      prisma.coordinateComune.findMany.mockResolvedValue(
+        codici.map(codiceIstat => ({ codiceIstat }))
+      )
+
+    it('tabella con meno righe del CSV (seed interrotto): si completa con le sole mancanti', async () => {
+      presenti('058091')
 
       await make().seedIfEmpty()
 
-      expect(prisma.coordinateComune.upsert).toHaveBeenCalledTimes(2)
+      expect(prisma.coordinateComune.upsert.mock.calls.map((c: any) => c[0].where)).toEqual([
+        { codiceIstat: '015146' },
+      ])
+    })
+
+    it('un codice nuovo entra anche se la tabella ha gia’ tante righe quante il CSV', async () => {
+      presenti('058091', '041033', '041060')
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert.mock.calls.map((c: any) => c[0].where)).toEqual([
+        { codiceIstat: '015146' },
+      ])
     })
 
     it('le righe scartate o ripetute non fanno ripetere il seed a ogni avvio', async () => {
       http.get.mockReturnValue(
         of({ data: `${CSV}058091;41.893056;12.482778\n001001;nord;7.000000\n` })
       )
-      prisma.coordinateComune.count.mockResolvedValue(2)
+      presenti('058091', '015146')
 
       await make().seedIfEmpty()
 
@@ -189,7 +208,7 @@ describe('ReferenceDataSeederService', () => {
     })
 
     it('tabella piena: nessuna scrittura', async () => {
-      prisma.coordinateComune.count.mockResolvedValue(7901)
+      presenti('058091', '015146', '041033')
 
       await make().seedIfEmpty()
 
@@ -209,6 +228,49 @@ describe('ReferenceDataSeederService', () => {
       expect(logger.warn).toHaveBeenCalledWith(
         'Coordinate dei comuni: 3 righe scartate perché non valide'
       )
+    })
+  })
+
+  describe('comuni aggiunti al CSV dopo il primo seed', () => {
+    const CSV = 'h\n058091;Roma;RM;H501;00100\n099030;Montecopiolo;RN;F478;47868\n'
+    const presenti = (...codici: string[]) =>
+      prisma.istatComune.findMany.mockResolvedValue(codici.map(code => ({ code })))
+
+    beforeEach(() => {
+      config.comuni.url = 'https://example/comuni.csv'
+      http.get.mockReturnValue(of({ data: CSV }))
+    })
+
+    it.each([
+      ['meno righe', ['058091']],
+      ['tante righe quante il CSV, ma con un codice superato', ['058091', '041033']],
+      ['piu’ righe del CSV', ['058091', '041033', '041060']],
+    ])('entrano all’avvio con %s in tabella', async (_caso, codici) => {
+      presenti(...codici)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.istatComune.upsert.mock.calls.map((c: any) => c[0].where)).toEqual([
+        { code: '099030' },
+      ])
+    })
+
+    it('codici del CSV gia’ tutti presenti: nessuna scrittura', async () => {
+      presenti('058091', '099030', '041033')
+
+      await make().seedIfEmpty()
+
+      expect(prisma.istatComune.upsert).not.toHaveBeenCalled()
+    })
+
+    it('un errore nel completamento arriva a Bugsink', async () => {
+      prisma.istatComune.findMany.mockRejectedValue(new Error('database spento'))
+
+      await make().seedIfEmpty()
+
+      expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+        tags: { job: 'seedDatiDiRiferimento', dataset: 'comuni' },
+      })
     })
   })
 

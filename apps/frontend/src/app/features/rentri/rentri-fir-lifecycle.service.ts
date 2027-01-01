@@ -99,11 +99,21 @@ export interface EsitoSostaTecnica {
   firma: EsitoFirmaSostaTecnica
 }
 
+/**
+ * `details.conferma` di un 409 `*_REINVIO_DA_CONFERMARE`: il tentativo senza esito e cio' che l'ente mostrava.
+ * Si rimanda com'e' nel campo `reinvioConfermato`.
+ */
+export interface ConfermaReinvio {
+  tentativo: string
+  pressoEnte: string
+}
+
 /** Corpo di `POST /rentri/fir/:id/sosta-tecnica`: istanti ISO 8601 in UTC (`Z`). */
 export interface DatiSostaTecnica {
   luogoStazionamento: string
   dataOraSospensione: string
   dataOraRipresa: string
+  reinvioConfermato?: ConfermaReinvio
 }
 
 /** Limite del contratto RENTRI per il luogo di stazionamento (caratteri). */
@@ -120,6 +130,7 @@ export interface DatiTrasbordoTotale {
   percorso?: string
   dataOraInizioTrasporto: string
   presaInCaricoRimorchioPrecedente?: boolean
+  reinvioConfermato?: ConfermaReinvio
 }
 
 /**
@@ -149,6 +160,7 @@ export interface DatiNuovoDestinatario {
   destinatarioId: string
   /** Sede del destinatario, se diversa da quella predefinita del registro. */
   sedeId?: string
+  reinvioConfermato?: ConfermaReinvio
 }
 
 /** Esito di `POST /rentri/fir/:id/destinatario-successivo`: la firma si chiede a parte (banner o pulsante). */
@@ -259,6 +271,7 @@ export interface DatiTrasbordoParziale {
   conducenteCognome?: string
   targaRimorchio?: string
   percorso?: string
+  reinvioConfermato?: ConfermaReinvio
 }
 
 /** Esito di `POST /rentri/fir/:id/trasbordo-parziale` e della ripresa («Riprova») del figlio. */
@@ -469,8 +482,15 @@ export class RentriFirLifecycleService {
    * «Aggiungi un'annotazione» (FIR in viaggio, P4): il testo si firma subito con la firma remota. Il codice
    * fiscale del soggetto e' sempre quello dell'azienda selezionata (lo mette il backend).
    */
-  aggiungiAnnotazione(firId: string, testo: string): Observable<EsitoAnnotazione> {
-    return this.http.post<EsitoAnnotazione>(`${this.API_URL}/${firId}/annotazione`, { testo })
+  aggiungiAnnotazione(
+    firId: string,
+    testo: string,
+    reinvioConfermato?: ConfermaReinvio
+  ): Observable<EsitoAnnotazione> {
+    return this.http.post<EsitoAnnotazione>(`${this.API_URL}/${firId}/annotazione`, {
+      testo,
+      reinvioConfermato,
+    })
   }
 
   /** «Firma l'annotazione»: ripresa della firma di un'annotazione gia' registrata presso l'ente. */
@@ -551,7 +571,7 @@ export class RentriFirLifecycleService {
   riprendiTrasbordoParziale(
     firId: string,
     figlioId: string,
-    payload: { correlationId?: string } = {}
+    payload: { correlationId?: string; reinvioConfermato?: ConfermaReinvio } = {}
   ): Observable<EsitoTrasbordoParziale> {
     return this.http.post<EsitoTrasbordoParziale>(
       `${this.API_URL}/${firId}/trasbordo-parziale/${figlioId}/riprendi`,

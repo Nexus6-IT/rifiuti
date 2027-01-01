@@ -2,6 +2,8 @@ import { FIR, ParteFIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { createHash } from 'crypto'
 import { TrasmissioneRentriIncertaError } from '../../infrastructure/rentri/rentri-api.client'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
+import { DomainException } from '../../domain/shared/domain-exception'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 import {
@@ -652,6 +654,39 @@ describe('AnnotazioneRentriUseCase', () => {
       })
     })
 
+    it.each([
+      ['di un altro contenuto', { testoSha256: 'altro' }, true],
+      ['senza hash (righe storiche)', null, false],
+    ])(
+      'firma ACCETTATA (annotazione) %s: la nostra resta firmabile = %s',
+      async (_n, payload, firmabile) => {
+        const a = ambiente({
+          azioni: ['AcquisizioneFirmaAnnotazione'],
+          annotazioniEnte: [
+            { annotazione: 'Annotazione in sospeso', identificativo_soggetto: CF_TENANT },
+          ],
+        })
+        await annotazioneNostraInSospeso(a)
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: FIR_ID,
+          operazione: 'AcquisizioneFirmaAnnotazione',
+          payload,
+          transazioneId: null,
+          esito: 'ACCETTATA',
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: null,
+        })
+        const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT }).then(
+          () => 'firmata',
+          (e: { metadata: { rule: string } }) => e.metadata.rule
+        )
+        expect(esito).toBe(firmabile ? 'firmata' : 'ANNOTAZIONE_DI_ALTRO_SOGGETTO')
+        expect(a.completa.execute).toHaveBeenCalledTimes(firmabile ? 1 : 0)
+      }
+    )
+
     it('firma rifiutata dall ente (eccezione FIRMA_RENTRI_RIFIUTATA): RIFIUTATA nello storico, eccezione propagata', async () => {
       const a = ambiente({ azioni: ['AcquisizioneFirmaAnnotazione'] })
       await annotazioneNostraInSospeso(a)
@@ -739,22 +774,229 @@ describe('AnnotazioneRentriUseCase', () => {
       expect(await a.sessioni.trovaAperta(TENANT, FIR_ID)).toBeNull()
     })
 
-    it('INCERTA -> assente (fuori dalla finestra): si chiude come RIFIUTATA riconciliata e si puo reinviare', async () => {
-      const a = ambiente({ annotazioniEnte: [] })
-      await invioSenzaEsito(a)
+    const rimettiAzioni = (a: ReturnType<typeof ambiente>) => {
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute
+        .mockResolvedValueOnce({ azioni: [{ operazione: 'Annotazione' }] })
+        .mockResolvedValue({ azioni: [{ operazione: 'AcquisizioneFirmaAnnotazione' }] })
+    }
+    const invia = (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) =>
+      a.useCase.invia(comando({ testo: TESTO_INCERTO, ...extra }))
+    const domanda = async (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) => {
+      const errore = await invia(a, extra).then(
+        () => {
+          throw new Error('attesa la domanda di conferma')
+        },
+        (e: DomainException) => e
+      )
+      expect(errore.metadata?.rule).toBe('ANNOTAZIONE_REINVIO_DA_CONFERMARE')
+      rimettiAzioni(a)
+      return errore as DomainException & { metadata: Record<string, any> }
+    }
+    const esiti = (a: ReturnType<typeof ambiente>) =>
+      a.eventi.righe.map(r => [r.operazione, r.esito])
 
-      await a.useCase.invia(comando())
+    it('INCERTA -> assente (fuori dalla finestra): domanda, nessun POST; confermata, un POST con la traccia', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      const riga = await invioSenzaEsito(a)
+
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain(TESTO_INCERTO)
+      expect(errore.metadata.details).toContain('può risultare due volte')
+      expect(errore.metadata.conferma.tentativo).toBe(riga.id)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+      expect(a.eventi.righe).toHaveLength(1)
+
+      await invia(a, { reinvioConfermato: errore.metadata.conferma, utenteId: 'u2' })
 
       expect(a.client.inviaAnnotazione).toHaveBeenCalledTimes(1)
-      const storico = (await a.eventi.elenca(TENANT, FIR_ID)).reverse()
-      expect(storico.map(e => [e.operazione, e.esito]).slice(0, 4)).toEqual([
-        ['Annotazione', 'INCERTA'],
-        ['Annotazione', 'RIFIUTATA'],
-        ['Annotazione', 'INVIATA'],
+      expect(a.eventi.righe[1]).toMatchObject({ esito: 'INVIATA', utenteId: 'u2' })
+      expect(a.eventi.righe[1].dettaglioEnte).toContain(
+        `nuovo invio confermato dopo il tentativo ${riga.id}`
+      )
+      expect(a.eventi.righe.map(r => r.esito)).not.toContain('RIFIUTATA')
+    })
+
+    it('stato della transazione illeggibile per sempre (403): finestra, dettaglio e domanda', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      const riga = await invioSenzaEsito(a)
+      a.eventi.righe[0].transazioneId = 'tr-403'
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(riga.id)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    /** Dopo il tentativo incerto A, un invio di dati diversi (B) confermato e accettato. */
+    async function sostituisciConB(a: ReturnType<typeof ambiente>) {
+      const base = {
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'Annotazione',
+        payload: { annotazione: 'Testo B', identificativo_soggetto: CF_TENANT },
+        transazioneId: null,
+        dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.eventi.righe[0].id}. x`,
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      }
+      await a.eventi.registra({ ...base, esito: 'INVIATA' })
+      await a.eventi.registra({ ...base, esito: 'ACCETTATA' })
+      await a.eventi.registra({
+        ...base,
+        operazione: 'AcquisizioneFirmaAnnotazione',
+        esito: 'ACCETTATA',
+      })
+    }
+
+    it('A incerta, B confermata e firmata, di nuovo A: domanda su A, nessun POST', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      const riga = await invioSenzaEsito(a)
+      await sostituisciConB(a)
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(riga.id)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('A sostituita compare presso l ente dopo B firmata: riconosciuta nostra e firmabile', async () => {
+      const a = ambiente({
+        annotazioniEnte: [nostraNonFirmata(), { ...nostraNonFirmata('Testo B'), dati_firma: {} }],
+      })
+      await invioSenzaEsito(a)
+      await sostituisciConB(a)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({
+        azioni: [{ operazione: 'AcquisizioneFirmaAnnotazione' }],
+      })
+      const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT, utenteId: 'u1' })
+      expect(esito.esito).toBe('COMPLETATA')
+      expect(a.completa.execute).toHaveBeenCalledTimes(1)
+    })
+
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = ambiente({ annotazioniEnte: [{ annotazione: 7 }] })
+      await invioSenzaEsito(a)
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('conferma superata (elenco cambiato): si chiede di nuovo, nessun POST', async () => {
+      const presso: unknown[] = []
+      const a = ambiente({ annotazioniEnte: presso })
+      await invioSenzaEsito(a)
+      const prima = (await domanda(a)).metadata.conferma
+      presso.push({ ...nostraNonFirmata('Di un altro'), dati_firma: {} })
+
+      const dopo = (await domanda(a, { reinvioConfermato: prima })).metadata.conferma
+
+      expect(dopo.pressoEnte).not.toBe(prima.pressoEnte)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = ambiente({ annotazioniEnte: [nostraNonFirmata()] })
+      await invioSenzaEsito(a)
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'Annotazione',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('firmata fuori da WasteFlow: due righe, 409 GIA_REGISTRATA e nessun POST, anche ripetendo', async () => {
+      const a = ambiente({
+        annotazioniEnte: [{ ...nostraNonFirmata(), dati_firma: { data_firma: 'x' } }],
+      })
+      await invioSenzaEsito(a)
+      const atteso = { metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_GIA_REGISTRATA' }) }
+
+      await expect(invia(a)).rejects.toMatchObject(atteso)
+      expect(esiti(a).slice(1)).toEqual([
         ['Annotazione', 'ACCETTATA'],
+        ['AcquisizioneFirmaAnnotazione', 'ACCETTATA'],
       ])
-      expect(storico[1].dettaglioEnte).toContain('non risulta')
-      expect(storico[1].payload).toEqual(storico[0].payload)
+      expect(a.eventi.righe[2]).toMatchObject({ utenteId: null })
+      expect(a.eventi.righe[2].dettaglioEnte).toContain('firmata fuori da WasteFlow')
+      rimettiAzioni(a)
+      await expect(invia(a)).rejects.toMatchObject(atteso)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+      expect(a.eventi.righe).toHaveLength(3)
+
+      rimettiAzioni(a)
+      await invia(a, { testo: 'Un testo diverso' })
+      expect(a.client.inviaAnnotazione).toHaveBeenCalledTimes(1)
+    })
+
+    it('firma() su un invio assente non scrive nulla: invia dopo chiede ancora', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      await invioSenzaEsito(a)
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toBeDefined()
+      expect(a.eventi.righe).toHaveLength(1)
+      rimettiAzioni(a)
+      await domanda(a)
+    })
+
+    it.each([
+      ['429 esaurito', new RentriApiError(429, 'Troppe richieste', undefined, true)],
+      ['richiesta non partita', segnaRichiestaNonPartita(new Error('certificato scaduto'))],
+    ])('%s: RIFIUTATA, al tentativo dopo nessuna domanda', async (_n, errore) => {
+      const a = ambiente({ annotazioniEnte: [] })
+      a.client.inviaAnnotazione.mockRejectedValueOnce(errore)
+      await expect(invia(a)).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_RENTRI_RIFIUTATA' }),
+      })
+      rimettiAzioni(a)
+      await invia(a)
+      expect(a.client.inviaAnnotazione).toHaveBeenCalledTimes(2)
+    })
+
+    it('confermata e poi rifiutata di certo: il tentativo di prima resta aperto', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      await invioSenzaEsito(a)
+      const prima = (await domanda(a)).metadata.conferma
+      a.client.inviaAnnotazione.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(invia(a, { reinvioConfermato: prima })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_RENTRI_RIFIUTATA' }),
+      })
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma).toEqual(prima)
+    })
+
+    it('un altro invio passa fra la lettura e la scrittura: SESSIONE_FIRMA_IN_CORSO, nessun POST', async () => {
+      const a = ambiente()
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockImplementationOnce(async () => {
+        await invioSenzaEsito(a, { esito: 'INVIATA', creato: new Date() })
+        return { azioni: [{ operazione: 'Annotazione' }] }
+      })
+      await expect(invia(a)).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SESSIONE_FIRMA_IN_CORSO' }),
+      })
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
     })
 
     it('INCERTA recente e non (ancora) presso l ente: 409 ANNOTAZIONE_IN_VERIFICA, nessun POST, nessuna riga, prenotazione rilasciata', async () => {
@@ -772,10 +1014,6 @@ describe('AnnotazioneRentriUseCase', () => {
     it.each([
       ['testo diverso', { ...nostraNonFirmata('Un altro testo') }],
       ['altro soggetto', { ...nostraNonFirmata(), identificativo_soggetto: '99999999990' }],
-      [
-        'gia firmata',
-        { ...nostraNonFirmata(), dati_firma: { data_firma: '2026-11-20T10:00:00Z' } },
-      ],
     ])(
       'presso l ente c e un annotazione ma non la nostra (%s): non si adotta e non si firma',
       async (_n, presso) => {
@@ -788,10 +1026,8 @@ describe('AnnotazioneRentriUseCase', () => {
           metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_DI_ALTRO_SOGGETTO' }),
         })
         expect(a.completa.execute).not.toHaveBeenCalled()
-        expect((await a.eventi.elenca(TENANT, FIR_ID))[0]).toMatchObject({
-          operazione: 'Annotazione',
-          esito: 'RIFIUTATA',
-        })
+        // L'invio resta aperto: nessuna riga «rifiutata» per un'assenza.
+        expect((await a.eventi.elenca(TENANT, FIR_ID)).map(e => e.esito)).toEqual(['INCERTA'])
       }
     )
 
@@ -1022,35 +1258,44 @@ describe('AnnotazioneRentriUseCase', () => {
       riga.createdAt = creato
     }
 
-    it('R5: transazione ancora in elaborazione presso l ente: 409 ANNOTAZIONE_IN_VERIFICA anche fuori dalla finestra, nessun POST', async () => {
+    it.each([
+      ['meno di 24 ore', 'ANNOTAZIONE_IN_VERIFICA', 24 * 3600_000 - 60_000],
+      ['oltre 24 ore', 'ANNOTAZIONE_REINVIO_DA_CONFERMARE', 24 * 3600_000 + 60_000],
+    ])('R5: transazione in elaborazione da %s: %s, nessun POST', async (_n, rule, eta) => {
       const a = ambiente({ annotazioniEnte: [] })
       a.client.leggiStatoTransazione.mockResolvedValue({ stato: 'IN_ELABORAZIONE' })
-      await incerta(a, new Date(Date.now() - 24 * 3600_000))
+      await incerta(a, new Date(Date.now() - eta))
 
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
-        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_IN_VERIFICA' }),
+        metadata: expect.objectContaining({ rule }),
       })
       expect(a.client.leggiStatoTransazione).toHaveBeenCalledWith(TENANT, 'tx-incerta')
       expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
     })
 
-    it.each([
-      ['non trovata', { stato: 'NON_TROVATA' }],
-      ['completata in errore', { stato: 'COMPLETATA', esito: { errore: true, validazione: [] } }],
-    ])(
-      'R5: transazione %s: assente subito (senza aspettare la finestra), si reinvia',
-      async (_n, statoTx) => {
-        const a = ambiente({ annotazioniEnte: [] })
-        a.client.leggiStatoTransazione.mockResolvedValue(statoTx)
-        await incerta(a, new Date())
+    it('R5: transazione non trovata: la finestra non si salta', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      await incerta(a, new Date())
+      await expect(a.useCase.invia(comando())).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_IN_VERIFICA' }),
+      })
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
 
-        await a.useCase.invia(comando())
+    it('R5: transazione completata in errore: si reinvia senza domanda', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [] },
+      })
+      await incerta(a, new Date())
 
-        expect(a.client.inviaAnnotazione).toHaveBeenCalledTimes(1)
-        const storico = (await a.eventi.elenca(TENANT, FIR_ID)).reverse()
-        expect(storico[1]).toMatchObject({ operazione: 'Annotazione', esito: 'RIFIUTATA' })
-      }
-    )
+      await a.useCase.invia(comando())
+
+      expect(a.client.inviaAnnotazione).toHaveBeenCalledTimes(1)
+      const storico = (await a.eventi.elenca(TENANT, FIR_ID)).reverse()
+      expect(storico[1]).toMatchObject({ operazione: 'Annotazione', esito: 'RIFIUTATA' })
+    })
 
     it('R5: un invio incerto con transazione nota salva il transazione_id nella riga INCERTA', async () => {
       const a = ambiente()

@@ -97,7 +97,7 @@ export interface DashboardData {
     completionRate: number
     total: number
     completed: number
-    /** Ore fra prima e ultima firma; `null` = nessun FIR consegnato con almeno due firme. */
+    /** Ore fra prima e ultima firma; `null` = nessun FIR consegnato firmato da almeno due soggetti. */
     averageTimeHours: number | null
   }
   compliance: {

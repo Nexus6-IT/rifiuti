@@ -16,7 +16,12 @@ import { scriviRapportoRiservato } from './scrivi-rapporto'
 
 jest.mock('fs', () => {
   const reale = jest.requireActual<typeof import('fs')>('fs')
-  return { ...reale, writeSync: jest.fn(reale.writeSync), fchmodSync: jest.fn(reale.fchmodSync) }
+  return {
+    ...reale,
+    writeSync: jest.fn(reale.writeSync),
+    fchmodSync: jest.fn(reale.fchmodSync),
+    fsyncSync: jest.fn(reale.fsyncSync),
+  }
 })
 
 describe('scriviRapportoRiservato', () => {
@@ -118,6 +123,16 @@ describe('scriviRapportoRiservato', () => {
     expect(() => scriviRapportoRiservato(link, 'nuovo')).toThrow(/hard link|nlink/i)
     expect(readFileSync(bersaglio, 'utf8')).toBe('intatto')
     expect(modo(bersaglio)).toBe(0o644)
+  })
+
+  it('il contenuto va su disco (fsync) dopo l ultima scrittura', () => {
+    jest.mocked(fs.fsyncSync).mockClear()
+    jest.mocked(fs.writeSync).mockClear()
+    scriviRapportoRiservato(join(dir, 'durevole.json'), '{}')
+    expect(fs.fsyncSync).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(fs.fsyncSync).mock.invocationCallOrder[0]).toBeGreaterThan(
+      jest.mocked(fs.writeSync).mock.invocationCallOrder[0]
+    )
   })
 
   it('rifiuta un file non regolare (FIFO) senza bloccarsi', () => {

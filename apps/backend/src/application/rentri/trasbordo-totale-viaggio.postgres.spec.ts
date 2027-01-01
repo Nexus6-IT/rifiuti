@@ -41,6 +41,7 @@ import { TrasbordoTotaleRentriUseCase } from './trasbordo-totale-rentri.use-case
 import { DatiViaggioFirRepository } from '../../infrastructure/persistence/dati-viaggio-fir.repository'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
+import { EventiFirRentriRepository } from '../../infrastructure/persistence/eventi-fir-rentri.repository'
 
 describe('FIR in viaggio P6 — trasbordo totale con repository reale (Postgres reale)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -293,6 +294,76 @@ describe('FIR in viaggio P6 — trasbordo totale con repository reale (Postgres 
 
     expect(await tratte(firId)).toHaveLength(0)
     expect((await owner.fIR.findUnique({ where: { id: firId } }))?.rentriStatoFormulario).toBeNull()
+  })
+
+  it('due nuovi invii confermati insieme, senza la prenotazione a fermarli: un solo POST e una sola tratta', async () => {
+    const firId = await firEmessoLegato()
+    const eventi = new EventiFirRentriRepository(app)
+    const inviaTrasbordoTotale = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockResolvedValue({ errore: false, validazione: [], transazioneId: 'tr-due' })
+    // Barriera sulle chiamate a /azioni dei due invii confermati: si passa quando tutti e due hanno letto.
+    let attesa: (() => void)[] | null = null
+    const azioni = {
+      execute: jest.fn().mockImplementation(async () => {
+        if (attesa && attesa.length < 2) {
+          await new Promise<void>(libera => {
+            attesa!.push(libera)
+            if (attesa!.length === 2) attesa!.forEach(l => l())
+          })
+        }
+        return { azioni: [{ operazione: 'TrasbordoTotale' }] }
+      }),
+    }
+    const anagrafica = {
+      id: NUOVO_ID,
+      ragioneSociale: 'Trasporti Verdi Srl',
+      partitaIVA: { getValue: () => CF_NUOVO },
+      codiceFiscale: undefined,
+      numeroIscrizione: 'MI/7490',
+    }
+    // Sessioni separate: come due processi quando la prenotazione del primo e' scaduta.
+    const useCase = () =>
+      new TrasbordoTotaleRentriUseCase(
+        repo,
+        azioni as any,
+        {
+          inviaTrasbordoTotale,
+          leggiFormulario: jest.fn().mockResolvedValue({}),
+          leggiStato: jest.fn().mockResolvedValue({ stato_formulario: 'FirmaTrasbordoTotale' }),
+        } as any,
+        {} as any,
+        eventi,
+        logger(),
+        new SessioniFirmaRentriInMemoria(),
+        { moduliAttivi: jest.fn().mockResolvedValue(['fir', 'rentri']) } as any,
+        app,
+        { findById: jest.fn().mockResolvedValue(anagrafica) } as any,
+        datiViaggio
+      )
+    const invia = (extra: Record<string, unknown> = {}) =>
+      nelTenant(() => useCase().invia({ firId, tenantId, ...DATI, utenteId: userId, ...extra }))
+    await invia().catch(() => undefined) // risposta persa
+    await owner.firEventoRentri.updateMany({
+      where: { firId },
+      data: { createdAt: new Date(Date.now() - 3600_000) },
+    })
+    const domanda = await invia().catch(e => e)
+    expect(domanda.metadata.rule).toBe('TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE')
+    attesa = []
+
+    const esiti = await Promise.allSettled(
+      [0, 1].map(() => invia({ reinvioConfermato: domanda.metadata.conferma }))
+    )
+
+    expect(inviaTrasbordoTotale).toHaveBeenCalledTimes(2) // quello perso e uno solo confermato
+    const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+    expect(respinti).toHaveLength(1)
+    expect(respinti[0].reason).toMatchObject({
+      metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' },
+    })
+    expect(await tratte(firId)).toHaveLength(1)
   })
 
   it('aggiungiTrattaTrasbordoTotale: idempotente (stessa tratta = nessun duplicato) e ordine progressivo, senza toccare la versione del FIR', async () => {

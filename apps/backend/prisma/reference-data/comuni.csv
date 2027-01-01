@@ -4221,6 +4221,7 @@ code;name;provinciaSigla;codiceCatastale;cap
 041032;Monteciccardo;PU;F474;61024
 070042;Montecilfone;CB;F475;86032
 041033;Montecopiolo;PU;F478;61014
+099030;Montecopiolo;RN;F478;47868
 065071;Montecorice;SA;F479;84060
 065072;Montecorvino Pugliano;SA;F480;84090
 065073;Montecorvino Rovella;SA;F481;84096
@@ -6518,6 +6519,7 @@ code;name;provinciaSigla;codiceCatastale;cap
 037057;Sasso Marconi;BO;G972;40037
 041071;Sassocorvaro Auditore;PU;M413;61028
 041060;Sassofeltrio;PU;I460;61013
+099031;Sassofeltrio;RN;I460;47869
 042044;Sassoferrato;AN;I461;60041
 036040;Sassuolo;MO;I462;41049
 079123;Satriano;CZ;I463;88060

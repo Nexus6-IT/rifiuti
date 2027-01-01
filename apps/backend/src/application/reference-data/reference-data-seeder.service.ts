@@ -18,6 +18,10 @@ export type ReferenceDataset =
   | 'cer'
   | 'coordinateComuni'
 
+/** Le righe il cui codice (prima colonna) non è fra i `presenti`. */
+const mancanti = (righe: string[][], presenti: ReadonlySet<string>) =>
+  righe.filter(r => r[0] && !presenti.has(r[0]))
+
 /** Numero entro ±massimo: un campo vuoto o testuale non lo è. */
 const eGradoValido = (testo: string | undefined, massimo: number) =>
   !!testo?.trim() && Math.abs(Number(testo)) <= massimo
@@ -110,21 +114,43 @@ export class ReferenceDataSeederService implements OnModuleInit {
     if (counts.ateco === 0) await this.safe('ateco', () => this.seedAteco())
     if (counts.nazioni === 0) await this.safe('nazioni', () => this.seedNazioni())
     if (counts.province === 0) await this.safe('province', () => this.seedProvince())
-    if (counts.comuni === 0) await this.safe('comuni', () => this.seedComuni())
-    await this.completaCoordinateComuni(counts.coordinateComuni)
+    await this.completaComuni()
+    await this.completaCoordinateComuni()
     if (counts.cer === 0) await this.safe('cer', () => this.seedCer())
   }
 
-  /** Coordinate dei comuni: anche un seed interrotto a metà si completa, al primo avvio utile. */
-  private async completaCoordinateComuni(attuali: number): Promise<void> {
-    try {
+  /**
+   * Comuni e coordinate: all'avvio entrano i codici del CSV che in tabella mancano (comuni nuovi,
+   * o un seed interrotto a metà). Si confrontano i codici e non i conteggi: le righe dei codici
+   * superati restano, e da sole farebbero sembrare completa la tabella.
+   */
+  private async completaComuni(): Promise<void> {
+    await this.completa('comuni', async () => {
+      const righe = await this.fetchRows(this.config.comuni)
+      const presenti = await this.prisma.istatComune.findMany({ select: { code: true } })
+      return this.upsertComuni(mancanti(righe, new Set(presenti.map(c => c.code))))
+    })
+  }
+
+  private async completaCoordinateComuni(): Promise<void> {
+    await this.completa('coordinateComuni', async () => {
       const righe = await this.righeCoordinateComuni()
-      if (attuali >= new Set(righe.map(r => r[0])).size) return
-      await this.safe('coordinateComuni', () => this.upsertCoordinateComuni(righe))
+      const presenti = await this.prisma.coordinateComune.findMany({
+        select: { codiceIstat: true },
+      })
+      return this.upsertCoordinateComuni(mancanti(righe, new Set(presenti.map(c => c.codiceIstat))))
+    })
+  }
+
+  /** Come `safe()`, ma tace quando non c'era nulla da aggiungere. */
+  private async completa(name: ReferenceDataset, fn: () => Promise<number>): Promise<void> {
+    try {
+      const n = await fn()
+      if (n > 0) this.logger.info(`Reference data '${name}': ${n} righe aggiunte`)
     } catch (e) {
       const errore = e instanceof Error ? e : new Error(String(e))
-      this.logger.error(`Seed reference data 'coordinateComuni' fallito: ${errore.message}`)
-      segnalaErroreJob('seedDatiDiRiferimento', errore, { dataset: 'coordinateComuni' })
+      this.logger.error(`Seed reference data '${name}' fallito: ${errore.message}`)
+      segnalaErroreJob('seedDatiDiRiferimento', errore, { dataset: name })
     }
   }
 
@@ -228,7 +254,10 @@ export class ReferenceDataSeederService implements OnModuleInit {
   }
 
   async seedComuni(): Promise<number> {
-    const rows = await this.fetchRows(this.config.comuni)
+    return this.upsertComuni(await this.fetchRows(this.config.comuni))
+  }
+
+  private upsertComuni(rows: string[][]): Promise<number> {
     return this.upsertChunked(rows, r =>
       r[0]
         ? this.prisma.istatComune.upsert({
