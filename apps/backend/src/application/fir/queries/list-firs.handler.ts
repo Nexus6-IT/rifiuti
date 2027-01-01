@@ -45,7 +45,9 @@ export class ListFIRsQueryHandler {
     const paginatedFirs = idPagina.flatMap(id => perId.get(id) ?? [])
 
     // 3. Calculate pagination metadata
-    const total = trovati.length
+    // Le due letture non sono atomiche: un FIR della pagina cancellato nel mezzo non c'e' piu',
+    // e non va contato (l'esportazione lo scambierebbe per un elenco troncato).
+    const total = trovati.length - (idPagina.length - paginatedFirs.length)
     const totalPages = Math.ceil(total / limit)
 
     const result: PaginatedResult<FIR> = {
