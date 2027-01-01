@@ -233,12 +233,14 @@ describe('FIR in viaggio P2 — storico fir_eventi_rentri, Postgres reale, ruolo
       await bloccato
       const chiamate = [1, 2].map(() => nelTenant(a.t, () => repo.registraInvio(invio(a), null)))
       let inAttesa = 0
-      for (let i = 0; i < 200 && inAttesa < 2; i++) {
+      const scadenza = Date.now() + 15000
+      while (inAttesa < 2 && Date.now() < scadenza) {
         const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
           `SELECT count(*)::int AS n FROM pg_stat_activity
            WHERE wait_event_type = 'Lock' AND query ILIKE '%FOR NO KEY UPDATE%'`
         )
         inAttesa = r.n
+        await new Promise(riprova => setTimeout(riprova, 25))
       }
       libera()
       await blocco
