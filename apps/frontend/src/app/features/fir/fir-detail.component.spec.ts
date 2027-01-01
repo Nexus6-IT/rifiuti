@@ -5697,6 +5697,22 @@ describe('FirDetailComponent', () => {
       })
     }
 
+    it('sopra il dialog della sosta: focus su «Non inviare», e il suo clic chiude solo la domanda', async () => {
+      await apriDomanda(casi[1])
+      await new Promise(r => setTimeout(r, 400))
+
+      const rifiuta = document.activeElement as HTMLElement
+      expect(rifiuta.textContent?.trim()).toBe('Non inviare')
+      expect(nelDom('.p-confirm-dialog')!.contains(rifiuta)).toBeTrue()
+      rifiuta.click()
+      await assesta()
+
+      expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+      expect(component['sostaDialogVisible']()).toBeTrue()
+      expect(component['sostaLuogo']).toBe('Area A1')
+      expect(rentriFirLifecycleService.dichiaraSostaTecnica).toHaveBeenCalledTimes(1)
+    })
+
     for (const caso of casi) {
       describe(caso.nome, () => {
         const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
