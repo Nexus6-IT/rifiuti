@@ -5588,6 +5588,56 @@ describe('FirDetailComponent', () => {
       return spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm')
     }
 
+    // --- DOM vero: p-dialog e p-confirmDialog aperti insieme ---
+    async function assesta(): Promise<void> {
+      fixture.detectChanges()
+      await new Promise(r => setTimeout(r, 100))
+      fixture.detectChanges()
+    }
+    const nelDom = (selettore: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(selettore)
+    const premiEsc = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true })
+      )
+    async function apriDomanda(caso: (typeof casi)[number], messaggio = 'Domanda uno') {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      ;(rentriFirLifecycleService[caso.metodo] as jasmine.Spy).and.returnValue(
+        chiede(caso.codice, messaggio, prima)
+      )
+      caso.prepara()
+      await assesta()
+      caso.invia()
+      await assesta()
+      expect(nelDom('.p-confirm-dialog')).withContext('domanda aperta').toBeTruthy()
+    }
+
+    for (const caso of casi.filter(c => c.dialog)) {
+      const aperto = () =>
+        ((component as unknown as Record<string, unknown>)[caso.dialog!] as () => boolean)()
+      const valore = () => (component as unknown as Record<string, unknown>)[caso.campo!]
+
+      it(`${caso.nome}: Esc chiude la domanda, non il dialog sotto, e i dati restano`, async () => {
+        await apriDomanda(caso)
+        const scritto = valore()
+
+        premiEsc()
+        await assesta()
+
+        expect(nelDom('.p-confirm-dialog')).toBeFalsy()
+        expect(aperto()).toBeTrue()
+        expect(valore()).toBe(scritto)
+        expect(rentriFirLifecycleService[caso.metodo]).toHaveBeenCalledTimes(1)
+
+        // Senza la domanda, Esc torna a chiudere il dialog.
+        premiEsc()
+        await assesta()
+        expect(aperto()).toBeFalse()
+      })
+    }
+
     for (const caso of casi) {
       describe(caso.nome, () => {
         const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy

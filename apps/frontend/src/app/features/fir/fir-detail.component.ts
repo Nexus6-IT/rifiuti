@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal, WritableSignal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterModule } from '@angular/router'
@@ -1678,7 +1678,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Annotazione (FIR in viaggio, P4) -->
     <p-dialog
       header="Aggiungi un'annotazione"
-      [(visible)]="annotazioneDialogVisible"
+      [visible]="annotazioneDialogVisible()"
+      (visibleChange)="cambiaVisibilita(annotazioneDialogVisible, $event)"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-annotazione-dialog"
@@ -1729,7 +1730,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Sosta tecnica (FIR in viaggio, P5) -->
     <p-dialog
       header="Dichiara una sosta tecnica"
-      [(visible)]="sostaDialogVisible"
+      [visible]="sostaDialogVisible()"
+      (visibleChange)="cambiaVisibilita(sostaDialogVisible, $event)"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-sosta-dialog"
@@ -1808,7 +1810,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Trasbordo totale (FIR in viaggio, P6) -->
     <p-dialog
       header="Trasbordo totale a un nuovo trasportatore"
-      [(visible)]="trasbordoDialogVisible"
+      [visible]="trasbordoDialogVisible()"
+      (visibleChange)="cambiaVisibilita(trasbordoDialogVisible, $event)"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-trasbordo-dialog"
@@ -1937,7 +1940,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Nuovo destinatario (FIR in viaggio, P8) -->
     <p-dialog
       header="Nuovo destinatario del rifiuto"
-      [(visible)]="destinatarioDialogVisible"
+      [visible]="destinatarioDialogVisible()"
+      (visibleChange)="cambiaVisibilita(destinatarioDialogVisible, $event)"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-destinatario-dialog"
@@ -4228,6 +4232,17 @@ export class FirDetailComponent implements OnInit {
     return (err as { error?: { error?: string } })?.error?.error
   }
 
+  /** La domanda sul reinvio e' aperta sopra un dialog. */
+  private readonly confermaReinvioAperta = signal(false)
+
+  /**
+   * Chiusura chiesta da un dialog (X o Esc). Il listener Esc del `p-dialog` non controlla lo zIndex: senza questo
+   * filtro l'Esc dato alla domanda chiuderebbe anche il dialog sotto, perdendo i dati.
+   */
+  protected cambiaVisibilita(dialog: WritableSignal<boolean>, visibile: boolean): void {
+    if (!this.confermaReinvioAperta()) dialog.set(visibile)
+  }
+
   /**
    * Un invio precedente e' rimasto senza esito e l'ente non lo mostra: ripeterlo puo' registrarlo due volte, quindi
    * lo decide l'utente. `ripeti` rimanda la richiesta gia' catturata con la conferma ricevuta; senza il si' non parte
@@ -4240,6 +4255,7 @@ export class FirDetailComponent implements OnInit {
     const conferma = (err as { error?: { details?: { conferma?: ConfermaReinvio } } })?.error
       ?.details?.conferma
     if (!conferma || !this.codiceErrore(err)?.endsWith('_REINVIO_DA_CONFERMARE')) return false
+    this.confermaReinvioAperta.set(true)
     this.confirmationService.confirm({
       header: 'L’operazione può risultare due volte',
       message: this.extractError(err, 'Un invio precedente è rimasto senza esito.'),
@@ -4247,7 +4263,12 @@ export class FirDetailComponent implements OnInit {
       acceptLabel: 'Invia lo stesso',
       rejectLabel: 'Non inviare',
       defaultFocus: 'reject',
-      accept: () => ripeti(conferma),
+      accept: () => {
+        this.confermaReinvioAperta.set(false)
+        ripeti(conferma)
+      },
+      // Anche Esc e la X della domanda passano di qui.
+      reject: () => this.confermaReinvioAperta.set(false),
     })
     return true
   }
