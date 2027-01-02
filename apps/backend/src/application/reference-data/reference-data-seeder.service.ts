@@ -40,7 +40,7 @@ const eGradoValido = (testo: string | undefined, massimo: number) =>
  *  - ateco:    [code, description]
  *  - nazioni:  [code, name, iso3?]
  *  - province: [sigla, code, name, regione]
- *  - comuni:   [code, name, provinciaSigla, codiceCatastale?, cap?]
+ *  - comuni:   [code, name, provinciaSigla, codiceCatastale?, cap?, sostituitoDa?]
  *  - coordinateComuni: [code, lat, lon]
  * I file ISTAT/ATECO grezzi possono richiedere una normalizzazione a monte in
  * questo ordine (o un adattatore ops). Separatore configurabile per dataset.
@@ -123,12 +123,21 @@ export class ReferenceDataSeederService implements OnModuleInit {
    * Comuni e coordinate: all'avvio entrano i codici del CSV che in tabella mancano (comuni nuovi,
    * o un seed interrotto a metà). Si confrontano i codici e non i conteggi: le righe dei codici
    * superati restano, e da sole farebbero sembrare completa la tabella.
+   * Dei comuni si allineano anche le righe presenti con un `sostituitoDa` diverso dal CSV, per non
+   * aspettare il cron mensile.
    */
   private async completaComuni(): Promise<void> {
     await this.completa('comuni', async () => {
       const righe = await this.fetchRows(this.config.comuni)
-      const presenti = await this.prisma.istatComune.findMany({ select: { code: true } })
-      return this.upsertComuni(mancanti(righe, new Set(presenti.map(c => c.code))))
+      const presenti = await this.prisma.istatComune.findMany({
+        select: { code: true, sostituitoDa: true },
+      })
+      const sostituiti = new Map(presenti.map(c => [c.code, c.sostituitoDa]))
+      return this.upsertComuni(
+        righe.filter(
+          r => r[0] && (!sostituiti.has(r[0]) || sostituiti.get(r[0]) !== (r[5] || null))
+        )
+      )
     })
   }
 
@@ -146,7 +155,7 @@ export class ReferenceDataSeederService implements OnModuleInit {
   private async completa(name: ReferenceDataset, fn: () => Promise<number>): Promise<void> {
     try {
       const n = await fn()
-      if (n > 0) this.logger.info(`Reference data '${name}': ${n} righe aggiunte`)
+      if (n > 0) this.logger.info(`Reference data '${name}': ${n} righe aggiunte o allineate`)
     } catch (e) {
       const errore = e instanceof Error ? e : new Error(String(e))
       this.logger.error(`Seed reference data '${name}' fallito: ${errore.message}`)
@@ -268,12 +277,14 @@ export class ReferenceDataSeederService implements OnModuleInit {
               provinciaSigla: (r[2] || '').toUpperCase(),
               codiceCatastale: r[3] || null,
               cap: r[4] || null,
+              sostituitoDa: r[5] || null,
             },
             update: {
               name: r[1] || '',
               provinciaSigla: (r[2] || '').toUpperCase(),
               codiceCatastale: r[3] || null,
               cap: r[4] || null,
+              sostituitoDa: r[5] || null,
             },
           })
         : null

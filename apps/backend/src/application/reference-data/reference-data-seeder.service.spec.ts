@@ -234,7 +234,9 @@ describe('ReferenceDataSeederService', () => {
   describe('comuni aggiunti al CSV dopo il primo seed', () => {
     const CSV = 'h\n058091;Roma;RM;H501;00100\n099030;Montecopiolo;RN;F478;47868\n'
     const presenti = (...codici: string[]) =>
-      prisma.istatComune.findMany.mockResolvedValue(codici.map(code => ({ code })))
+      prisma.istatComune.findMany.mockResolvedValue(
+        codici.map(code => ({ code, sostituitoDa: null }))
+      )
 
     beforeEach(() => {
       config.comuni.url = 'https://example/comuni.csv'
@@ -261,6 +263,49 @@ describe('ReferenceDataSeederService', () => {
       await make().seedIfEmpty()
 
       expect(prisma.istatComune.upsert).not.toHaveBeenCalled()
+    })
+
+    describe('sostituitoDa', () => {
+      const CON_SOSTITUZIONE =
+        'h\n041033;Montecopiolo;PU;F478;61014;099030\n099030;Montecopiolo;RN;F478;47868;\n058091;Roma;RM;H501;00100;\n'
+      const inTabella = (...righe: Array<[string, string | null]>) =>
+        prisma.istatComune.findMany.mockResolvedValue(
+          righe.map(([code, sostituitoDa]) => ({ code, sostituitoDa }))
+        )
+      const scritti = () =>
+        prisma.istatComune.upsert.mock.calls.map((c: any) => [
+          c[0].where.code,
+          c[0].create.sostituitoDa,
+          c[0].update.sostituitoDa,
+        ])
+
+      beforeEach(() => http.get.mockReturnValue(of({ data: CON_SOSTITUZIONE })))
+
+      it('all’avvio allinea solo le righe presenti che differiscono dal CSV', async () => {
+        inTabella(['041033', null], ['099030', null], ['058091', null])
+
+        await make().seedIfEmpty()
+
+        expect(scritti()).toEqual([['041033', '099030', '099030']])
+      })
+
+      it('toglie una sostituzione che il CSV non dichiara più', async () => {
+        inTabella(['041033', '099030'], ['099030', null], ['058091', '099030'])
+
+        await make().seedIfEmpty()
+
+        expect(scritti()).toEqual([['058091', null, null]])
+      })
+
+      it('un CSV esterno a 5 colonne vale come nessuna sostituzione', async () => {
+        http.get.mockReturnValue(of({ data: 'h\n058091;Roma;RM;H501;00100\n' }))
+        inTabella(['058091', null])
+        await make().seedIfEmpty()
+        expect(prisma.istatComune.upsert).not.toHaveBeenCalled()
+
+        await make().seedComuni()
+        expect(scritti()).toEqual([['058091', null, null]])
+      })
     })
 
     it('un errore nel completamento arriva a Bugsink', async () => {

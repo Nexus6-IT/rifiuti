@@ -1,5 +1,7 @@
 /** Migration dei comuni sostituiti contro un Postgres reale. */
 import { PrismaClient } from '@prisma/client'
+import { of } from 'rxjs'
+import { ReferenceDataSeederService } from './reference-data-seeder.service'
 
 const url =
   process.env.DATABASE_URL ??
@@ -23,5 +25,49 @@ describe('istat_comuni.sostituito_da — Postgres reale', () => {
         column_default: null,
       },
     ])
+  })
+
+  it('all’avvio allinea una tabella già piena, senza sostituito_da', async () => {
+    const codici = ['997201', '997202', '997203']
+    await db.istatComune.deleteMany({ where: { code: { in: codici } } })
+    await db.istatComune.createMany({
+      data: codici.map(code => ({ code, name: `Prova ${code}`, provinciaSigla: 'ZZ' })),
+    })
+    const prima = await db.istatComune.findUnique({ where: { code: '997203' } })
+    const csv = [
+      'h',
+      '997201;Prova 997201;ZZ;;;997202',
+      '997202;Prova 997202;ZZ;;;',
+      '997203;Prova 997203;ZZ;;;',
+    ].join('\n')
+    const assente = { url: null, localFile: '', separator: ';', hasHeader: true }
+    const seeder = new ReferenceDataSeederService(
+      { get: () => of({ data: csv }) } as never,
+      db as never,
+      {
+        ateco: assente,
+        nazioni: assente,
+        province: assente,
+        cer: assente,
+        coordinateComuni: assente,
+        comuni: { ...assente, url: 'https://example/comuni.csv' },
+        seedOnBootIfEmpty: false,
+      },
+      { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as never
+    )
+
+    try {
+      await seeder.seedIfEmpty()
+
+      const dopo = await db.istatComune.findMany({
+        where: { code: { in: codici } },
+        orderBy: { code: 'asc' },
+      })
+      expect(dopo.map(c => c.sostituitoDa)).toEqual(['997202', null, null])
+      // Le righe uguali al CSV non si riscrivono.
+      expect(dopo[2].updatedAt).toEqual(prima?.updatedAt)
+    } finally {
+      await db.istatComune.deleteMany({ where: { code: { in: codici } } })
+    }
   })
 })
