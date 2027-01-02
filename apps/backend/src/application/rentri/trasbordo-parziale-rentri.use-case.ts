@@ -952,19 +952,13 @@ export class TrasbordoParzialeRentriUseCase {
     stato: StatoFormulario | null,
     scrivi: (riga: NuovoEventoFirRentri) => Promise<void>
   ): Promise<void> {
-    const storico = await this.eventi.elenca(tenantId, origine.id)
-    const giaChiuso = storico.some(
-      e =>
-        e.operazione === OPERAZIONE_INVIO &&
-        e.esito === 'ACCETTATA' &&
-        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
+    const { aperto, delFiglio } = this.invioSenzaEsito(
+      await this.eventi.elenca(tenantId, origine.id),
+      numeroFiglio
     )
-    if (giaChiuso) return
-    const ultimo = storico.find(
-      e =>
-        e.operazione === OPERAZIONE_INVIO &&
-        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
-    )
+    // Gia' chiuso solo se non c'e' un invio aperto piu' recente dell'accettazione (reset dal portale).
+    if (!aperto && delFiglio.some(e => e.esito === 'ACCETTATA')) return
+    const ultimo = aperto ?? delFiglio[0]
     await scrivi({
       tenantId,
       firId: origine.id,

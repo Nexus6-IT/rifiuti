@@ -1104,6 +1104,17 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
     })
 
+    it('ACCETTATA piu vecchia dell invio aperto (reset dal portale): l invio si chiude lo stesso', async () => {
+      const a = await conAnnullatoIncerto({ trasbordiEnte: [{ numero_fir: VECCHIO }] })
+      a.eventi.righe.unshift({ ...a.riga, id: 'accettata-vecchia', esito: 'ACCETTATA' })
+
+      expect((await errore(a)).rule).toBe('TRASBORDO_PARZIALE_GIA_REGISTRATO')
+      expect(await esiti(a)).toEqual(['ACCETTATA', 'INCERTA', 'ACCETTATA'])
+
+      await a.useCase.invia(comando({ quantitaTrasbordata: 100 }))
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+    })
+
     it.each([
       ['senza transazione, entro la finestra', undefined, 60_000],
       ['transazione in elaborazione da meno di 24 ore', 'tr-x', 3600_000],
