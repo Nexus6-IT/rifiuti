@@ -137,7 +137,6 @@ export class ZoneService {
    * Un comune, con il codice vecchio o con il nuovo, sta in una sola zona. I codici che la zona ha già non
    * si ricontrollano: le zone salvate prima di una sostituzione si devono poter salvare ancora.
    */
-
   private async verificaComuniLiberi(
     tx: Tx,
     tenantId: string,
