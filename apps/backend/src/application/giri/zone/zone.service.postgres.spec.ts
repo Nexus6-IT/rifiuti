@@ -196,6 +196,42 @@ describe('ZoneService — Postgres reale, ruolo wasteflow_app', () => {
     ).resolves.toMatchObject({ versione: 2 })
   })
 
+  it('due salvataggi insieme, col codice vecchio e col nuovo: il secondo aspetta ed è rifiutato', async () => {
+    const t = await azienda()
+    const altra = await zone.crea(t, dati({ nome: 'Veloce', codiciIstat: [] }))
+    let lancio!: Promise<unknown>
+    let finito = false
+    // La prima transazione ha il lock dell'azienda e il codice nuovo non ancora confermato.
+    await owner.$transaction(
+      async tx => {
+        await tx.$executeRawUnsafe(
+          `SELECT pg_advisory_xact_lock(hashtextextended('zone_giro:${t}', 0))`
+        )
+        await tx.$executeRawUnsafe(
+          `INSERT INTO zone_giro_comuni (zona_id, tenant_id, codice_istat)
+           VALUES ('${altra.id}', '${t}', '997006')`
+        )
+        lancio = zone
+          .crea(t, dati({ nome: 'Lenta', codiciIstat: ['997004'] }))
+          .then(
+            () => null,
+            (e: unknown) => e
+          )
+          .finally(() => (finito = true))
+        for (let i = 0; i < 300 && !finito; i++) {
+          const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event = 'advisory'`
+          )
+          if (r.n > 0) return
+          await new Promise(res => setTimeout(res, 50))
+        }
+      },
+      { timeout: 30000, maxWait: 30000 }
+    )
+    expect(await lancio).toBeInstanceOf(ComuneGiaInZonaError)
+  })
+
   it('nome già usato, senza distinguere le maiuscole', async () => {
     const t = await azienda()
     await zone.crea(t, dati())

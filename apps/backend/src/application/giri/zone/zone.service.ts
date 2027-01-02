@@ -105,7 +105,7 @@ export class ZoneService {
   ): Promise<ZonaVista> {
     return nelContestoTenant(tenantId, async () => {
       try {
-        return await this.prisma.$transaction(fn)
+        return await this.inFila(tenantId, fn)
       } catch (err) {
         const violata = unicitaViolata(err)
         if (violata === 'ZonaGiro') throw new ZonaNomeDuplicatoError()
@@ -113,8 +113,19 @@ export class ZoneService {
         await this.prisma.$transaction(tx =>
           this.verificaComuniLiberi(tx, tenantId, valori.codiciIstat, zonaId)
         )
-        return this.prisma.$transaction(fn)
+        return this.inFila(tenantId, fn)
       }
+    })
+  }
+
+  /**
+   * Una scrittura di zone per volta in ogni azienda: il vincolo unico e' sul codice esatto e non ferma due
+   * salvataggi contemporanei dello stesso comune col codice vecchio e col nuovo.
+   */
+  private inFila(tenantId: string, fn: (tx: Tx) => Promise<ZonaVista>): Promise<ZonaVista> {
+    return this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`zone_giro:${tenantId}`}, 0))`
+      return fn(tx)
     })
   }
 
