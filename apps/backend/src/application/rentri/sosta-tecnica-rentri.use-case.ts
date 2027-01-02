@@ -150,6 +150,21 @@ interface CorpoSosta {
   data_ora_ripresa: string
 }
 
+export interface ComandoVerificaSostaTecnica {
+  firId: string
+  tenantId: string
+  utenteId?: string
+  correlationId?: string
+}
+
+export interface EsitoVerificaSostaTecnica {
+  operazione: string
+  /** `ASSENTE`: l'ente non la mostra oltre la finestra, o ha concluso la transazione con errore. */
+  esito: 'PRESENTE' | 'ASSENTE' | 'NIENTE_DA_VERIFICARE'
+  /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
+  richiedeConferma: boolean
+}
+
 /** Che cosa resta dopo la riconciliazione di un invio senza esito. */
 interface Riconciliazione {
   /** La sosta rimasta senza esito che l'ente mostra: adottata, questa richiesta non invia. */
@@ -554,6 +569,39 @@ export class SostaTecnicaRentriUseCase {
       correlationId,
     })
     return firma
+  }
+
+  /**
+   * «Verifica con l'ente» di un invio rimasto senza esito: SOLO la riconciliazione, sotto prenotazione; nessun
+   * `/azioni`, nessun POST, nessuna authorize, nessuna domanda. Dentro la finestra o in elaborazione = 409
+   * `SOSTA_TECNICA_IN_VERIFICA`.
+   */
+  async verifica(comando: ComandoVerificaSostaTecnica): Promise<EsitoVerificaSostaTecnica> {
+    const { firId, tenantId, utenteId, correlationId } = comando
+    const fir = await this.leggiFirLegato(firId, tenantId)
+    await this.verificaModulo(tenantId)
+    const niente: EsitoVerificaSostaTecnica = {
+      operazione: OPERAZIONE_INVIO,
+      esito: 'NIENTE_DA_VERIFICARE',
+      richiedeConferma: false,
+    }
+    // Senza invii in sospeso non si prenota nulla: una firma da riprendere non deve essere bloccata.
+    const { soggetto, altri } = this.daRiconciliare(await this.eventi.elenca(tenantId, firId))
+    if (!soggetto && altri.length === 0) return niente
+    const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
+    let riconciliazione: Riconciliazione
+    try {
+      riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
+    } finally {
+      await this.rilascia(prenotazione)
+    }
+    if (riconciliazione.adottata) return { ...niente, esito: 'PRESENTE' }
+    if (!soggetto) return niente
+    return {
+      ...niente,
+      esito: 'ASSENTE',
+      richiedeConferma: riconciliazione.daConfermare !== undefined,
+    }
   }
 
   /**

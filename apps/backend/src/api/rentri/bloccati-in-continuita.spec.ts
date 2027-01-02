@@ -42,6 +42,7 @@ const TABELLA: Riga[] = [
       'firmaAnnotazione',
       'dichiaraSostaTecnica',
       'firmaSostaTecnica',
+      'verificaSostaTecnica',
       'dichiaraTrasbordoTotale',
       'firmaTrasbordoTotale',
       'verificaTrasbordoTotale',

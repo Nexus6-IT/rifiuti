@@ -19,7 +19,7 @@ import { richiestaDiConferma } from '../../application/rentri/richiesta-di-confe
 describe('RentriFirLifecycleController — sosta tecnica', () => {
   const REQ = { user: { id: 'u1', role: 'ADMIN', tenantId: 'A' } }
   const ruolo = { ruoloEffettivo: jest.fn() }
-  const sosta = { invia: jest.fn(), firma: jest.fn() }
+  const sosta = { invia: jest.fn(), firma: jest.fn(), verifica: jest.fn() }
   let controller: RentriFirLifecycleController
 
   const dto = (extra: Record<string, unknown> = {}) =>
@@ -215,6 +215,41 @@ describe('RentriFirLifecycleController — sosta tecnica', () => {
       expect(JSON.stringify(troppo)).toContain('1000')
       expect(await validate(dto({ dataOraSospensione: undefined }))).not.toHaveLength(0)
       expect(await validate(dto({ dataOraRipresa: 42 }))).not.toHaveLength(0)
+    })
+  })
+
+  describe('POST :id/sosta-tecnica/verifica', () => {
+    it('ruolo effettivo nell azienda selezionata, poi solo la verifica con l ente', async () => {
+      const esito = { operazione: 'SostaTecnica', esito: 'ASSENTE', richiedeConferma: true }
+      sosta.verifica.mockResolvedValue(esito)
+
+      const r = await controller.verificaSostaTecnica('f', { correlationId: 'c1' }, 'B', 'u1', REQ)
+
+      expect(r).toBe(esito)
+      expect(ruolo.ruoloEffettivo).toHaveBeenCalledWith(REQ.user, 'B')
+      expect(sosta.verifica).toHaveBeenCalledWith({
+        firId: 'f',
+        tenantId: 'B',
+        utenteId: 'u1',
+        correlationId: 'c1',
+      })
+      expect(sosta.invia).not.toHaveBeenCalled()
+      expect(sosta.firma).not.toHaveBeenCalled()
+    })
+
+    it('VIEWER: 403 e nessuna verifica; IN_VERIFICA e SESSIONE_FIRMA_IN_CORSO: 409 con codice', async () => {
+      ruolo.ruoloEffettivo.mockResolvedValueOnce('VIEWER')
+      await expect(controller.verificaSostaTecnica('f', {}, 'B', 'u1', REQ)).rejects.toBeInstanceOf(
+        ForbiddenException
+      )
+      expect(sosta.verifica).not.toHaveBeenCalled()
+
+      for (const codice of ['SOSTA_TECNICA_IN_VERIFICA', 'SESSIONE_FIRMA_IN_CORSO']) {
+        sosta.verifica.mockRejectedValue(DomainException.businessRuleViolation(codice, 'No.'))
+        const errore = await controller.verificaSostaTecnica('f', {}, 'B', 'u1', REQ).catch(e => e)
+        expect(errore).toBeInstanceOf(ConflictException)
+        expect(errore.getResponse()).toMatchObject({ codice })
+      }
     })
   })
 
