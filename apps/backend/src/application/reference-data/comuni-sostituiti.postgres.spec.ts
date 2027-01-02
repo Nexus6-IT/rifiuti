@@ -2,6 +2,7 @@
 import { PrismaClient } from '@prisma/client'
 import { of } from 'rxjs'
 import { ReferenceDataSeederService } from './reference-data-seeder.service'
+import { ReferenceDataService } from './reference-data.service'
 
 const url =
   process.env.DATABASE_URL ??
@@ -69,5 +70,31 @@ describe('istat_comuni.sostituito_da — Postgres reale', () => {
     } finally {
       await db.istatComune.deleteMany({ where: { code: { in: codici } } })
     }
+  })
+
+  describe('ricerche', () => {
+    // 'Colle Sostituito' passa da XA a XB; 'Fuso Uguale' cambia codice e tiene nome e provincia.
+    const righe = [
+      { code: '997211', name: 'Colle Sostituito', provinciaSigla: 'XA', sostituitoDa: '997212' },
+      { code: '997212', name: 'Colle Sostituito', provinciaSigla: 'XB', sostituitoDa: null },
+      { code: '997213', name: 'Fuso Uguale', provinciaSigla: 'XA', sostituitoDa: '997214' },
+      { code: '997214', name: 'Fuso Uguale', provinciaSigla: 'XA', sostituitoDa: null },
+    ]
+    const codici = righe.map(r => r.code)
+    const servizio = new ReferenceDataService(db as never)
+
+    beforeAll(async () => {
+      await db.istatComune.deleteMany({ where: { code: { in: codici } } })
+      await db.istatComune.createMany({ data: righe })
+    })
+    afterAll(() => db.istatComune.deleteMany({ where: { code: { in: codici } } }))
+
+    it('la ricerca per la scelta mostra solo i comuni attuali', async () => {
+      const trovati = [
+        ...(await servizio.searchComuni('Colle Sostituito')),
+        ...(await servizio.searchComuni('Fuso Uguale')),
+      ]
+      expect(trovati.map(c => c.code)).toEqual(['997212', '997214'])
+    })
   })
 })

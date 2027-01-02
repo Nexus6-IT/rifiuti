@@ -80,9 +80,10 @@ export class ReferenceDataService {
     })
   }
 
+  /** Per la scelta: solo i comuni attuali. */
   searchComuni(query: string, limit = 20) {
     return this.prisma.istatComune.findMany({
-      where: { name: { contains: query, mode: 'insensitive' } },
+      where: { name: { contains: query, mode: 'insensitive' }, sostituitoDa: null },
       take: limit,
       orderBy: { name: 'asc' },
     })
