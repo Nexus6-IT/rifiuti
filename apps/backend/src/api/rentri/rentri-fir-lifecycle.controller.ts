@@ -996,7 +996,10 @@ export class RentriFirLifecycleController {
     description:
       "Legge il formulario presso l'ente e chiude l'invio rimasto senza esito se la sosta c'e'. Se non c'e' piu' dopo la finestra di attesa l'invio resta aperto (richiedeConferma) e si ripete solo con conferma. Non invia nulla e non chiede firme.",
   })
-  @ApiResponse({ status: 201, description: 'PRESENTE, ASSENTE o NIENTE_DA_VERIFICARE' })
+  @ApiResponse({
+    status: 201,
+    description: 'PRESENTE, ALTRA_SOSTA, ASSENTE o NIENTE_DA_VERIFICARE',
+  })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
   @ApiResponse({ status: 409, description: 'SOSTA_TECNICA_IN_VERIFICA o SESSIONE_FIRMA_IN_CORSO' })
   async verificaSostaTecnica(

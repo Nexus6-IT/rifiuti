@@ -1246,6 +1246,25 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
+    it.each([
+      [
+        'un altra sosta',
+        [{ ...CORPO, luogo_stazionamento: 'Piazzale B', dati_firma: { data_firma: 'x' } }],
+      ],
+      ['una voce illeggibile', [{ sconosciuto: true }]],
+    ])('la nostra manca ma l ente mostra %s: ALTRA_SOSTA', async (_n, soste) => {
+      const a = ambiente({ soste })
+      await invioPerso(a)
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'ALTRA_SOSTA',
+        richiedeConferma: true,
+      })
+      expect(await righeSosta(a)).toEqual(['INCERTA'])
+      soloLettura(a)
+    })
+
     it('transazione conclusa con errore: ASSENTE senza conferma', async () => {
       const a = ambiente({ soste: [] })
       await invioPerso(a, 3600_000, 'tr-x')

@@ -159,8 +159,11 @@ export interface ComandoVerificaSostaTecnica {
 
 export interface EsitoVerificaSostaTecnica {
   operazione: string
-  /** `ASSENTE`: l'ente non la mostra oltre la finestra, o ha concluso la transazione con errore. */
-  esito: 'PRESENTE' | 'ASSENTE' | 'NIENTE_DA_VERIFICARE'
+  /**
+   * `ASSENTE`: l'ente non la mostra oltre la finestra, o ha concluso la transazione con errore. `ALTRA_SOSTA`:
+   * non c'e' la nostra, ma l'ente mostra altre soste o voci che WasteFlow non riesce a leggere.
+   */
+  esito: 'PRESENTE' | 'ALTRA_SOSTA' | 'ASSENTE' | 'NIENTE_DA_VERIFICARE'
   /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
   richiedeConferma: boolean
 }
@@ -597,9 +600,10 @@ export class SostaTecnicaRentriUseCase {
     }
     if (riconciliazione.adottata) return { ...niente, esito: 'PRESENTE' }
     if (!soggetto) return niente
+    const altre = !!riconciliazione.soste?.length || !!riconciliazione.illeggibili
     return {
       ...niente,
-      esito: 'ASSENTE',
+      esito: altre ? 'ALTRA_SOSTA' : 'ASSENTE',
       richiedeConferma: riconciliazione.daConfermare !== undefined,
     }
   }
@@ -736,7 +740,8 @@ export class SostaTecnicaRentriUseCase {
       )
       if (adottata) return { adottata, soste }
     }
-    if (!esame) return { soste }
+    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
+    if (!esame) return { soste, illeggibili }
 
     const { pendente, ancoraInElaborazione } = esame
     if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_SOSTA_MS) {
@@ -745,7 +750,6 @@ export class SostaTecnicaRentriUseCase {
           `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_SOSTA_MS)}.`
       )
     }
-    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
     return { daConfermare: pendente, soste, ancoraInElaborazione, illeggibili }
   }
 
