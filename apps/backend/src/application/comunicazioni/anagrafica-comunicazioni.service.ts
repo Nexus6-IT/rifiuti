@@ -10,6 +10,7 @@ import {
   type InputAnagraficaComunicazioni,
   type RisoluzioneIstat,
 } from './anagrafica-comunicazioni.port'
+import { codiceAttuale } from '../reference-data/comune-attuale'
 
 const comeGiorno = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null)
 const comeData = (s: string | null | undefined): Date | null =>
@@ -141,11 +142,12 @@ export class AnagraficaComunicazioniService implements AnagraficaComunicazioniPo
     const comuni = await this.prisma.istatComune.findMany({
       // Come in `RisolutoreComuneIstat`: maiuscole insensibili, nessun'altra normalizzazione.
       where: { name: { equals: nome, mode: 'insensitive' }, provinciaSigla: sigla },
-      select: { code: true },
-      take: 2,
+      select: { code: true, sostituitoDa: true },
     })
-    if (comuni.length === 0) return { codice: null, motivo: 'COMUNE_NON_TROVATO' }
-    if (comuni.length > 1) return { codice: null, motivo: 'COMUNE_AMBIGUO' }
-    return { codice: comuni[0].code, origine: 'DA_NOME' }
+    // Una riga superata e il suo successore non sono un'ambiguità.
+    const codici = [...new Set(comuni.map(codiceAttuale))]
+    if (codici.length === 0) return { codice: null, motivo: 'COMUNE_NON_TROVATO' }
+    if (codici.length > 1) return { codice: null, motivo: 'COMUNE_AMBIGUO' }
+    return { codice: codici[0], origine: 'DA_NOME' }
   }
 }

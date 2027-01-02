@@ -236,6 +236,27 @@ describe('LettoreAnnotazioniRentri (Prisma finto)', () => {
     expect(a.fir?.produttore?.codiceFiscale).toBe('01234567890')
   })
 
+  it.each([
+    ['provincia vecchia', [{ code: '041033', sostituitoDa: '099030' }]],
+    [
+      'riga vecchia e nuova con lo stesso nome',
+      [
+        { code: '099030', sostituitoDa: null },
+        { code: '041033', sostituitoDa: '099030' },
+      ],
+    ],
+  ])('comune sostituito (%s): al RENTRI va il codice del successore', async (_caso, righe) => {
+    const { lettore } = nuovo()
+    const tx = fakeTx({
+      movimenti: [movimento('m1', { firId: 'fir-1' })],
+      firs: [fir()],
+      produttori: [{ id: 'p1', dittaId: 'd1', ditta: ditta(), sede }],
+      comuni: righe.map(r => ({ ...r, name: 'Roma', provinciaSigla: 'RM' })),
+    })
+    const [a] = await lettore.leggi(tx, T, REG, ['m1'])
+    expect(a.fir?.produttore?.indirizzo?.citta.comune_id).toBe('099030')
+  })
+
   it('comune non risolto: produttore presente con indirizzo null e motivo specifico', async () => {
     const { lettore } = nuovo()
     const tx = fakeTx({

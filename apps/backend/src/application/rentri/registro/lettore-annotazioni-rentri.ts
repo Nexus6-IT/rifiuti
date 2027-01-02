@@ -29,6 +29,7 @@ import {
   riferimentiCaricoPerScarichi,
   type EventoPerRiferimenti,
 } from './riferimenti-carico-rentri'
+import { codiceAttuale } from '../../reference-data/comune-attuale'
 
 type Tx = Prisma.TransactionClient
 
@@ -249,9 +250,10 @@ export class LettoreAnnotazioniRentri {
           provinciaSigla: c.sigla,
         })),
       },
-      select: { code: true, name: true, provinciaSigla: true },
+      select: { code: true, name: true, provinciaSigla: true, sostituitoDa: true },
     })
-    for (const r of righe) risultato.set(chiaveComune(r.name, r.provinciaSigla), r.code)
+    // Righe con lo stesso nome e provincia portano allo stesso codice attuale.
+    for (const r of righe) risultato.set(chiaveComune(r.name, r.provinciaSigla), codiceAttuale(r))
     return risultato
   }
 

@@ -16,6 +16,7 @@ import type {
   RichiestaComunicazione,
 } from './comunicazioni-tracciato.port'
 import { chiaveComune, costruisciFileOrr, type ExtraPreparazioneOrr } from './costruisci-file-orr'
+import { codiceAttuale } from '../reference-data/comune-attuale'
 
 /**
  * Preparatore O.R.R. Campania (4.9f D3): un file per (sede, attivita'), solo mesi interi dello
@@ -197,13 +198,13 @@ export class PreparatoreOrr implements PreparatoreTracciato<DatiFileOrr, Configu
             provinciaSigla: c.sigla,
           })),
         },
-        select: { code: true, name: true, provinciaSigla: true },
+        select: { code: true, name: true, provinciaSigla: true, sostituitoDa: true },
       })
       const perChiave = new Map<string, Set<string>>()
       for (const r of righe) {
         const k = chiaveComune(r.name, r.provinciaSigla)
         const set = perChiave.get(k) ?? new Set<string>()
-        set.add(r.code)
+        set.add(codiceAttuale(r))
         perChiave.set(k, set)
       }
       // Un comune ambiguo non si risolve: l'utente indica il codice nell'anagrafica.

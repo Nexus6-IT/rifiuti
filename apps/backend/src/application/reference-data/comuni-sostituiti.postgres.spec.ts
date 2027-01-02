@@ -1,6 +1,7 @@
 /** Migration dei comuni sostituiti contro un Postgres reale. */
 import { PrismaClient } from '@prisma/client'
 import { of } from 'rxjs'
+import { RisolutoreComuneIstat } from '../rentri/mappatura/risolutore-comune-istat'
 import { ReferenceDataSeederService } from './reference-data-seeder.service'
 import { ReferenceDataService } from './reference-data.service'
 
@@ -72,7 +73,7 @@ describe('istat_comuni.sostituito_da — Postgres reale', () => {
     }
   })
 
-  describe('ricerche', () => {
+  describe('ricerche e risoluzione per nome', () => {
     // 'Colle Sostituito' passa da XA a XB; 'Fuso Uguale' cambia codice e tiene nome e provincia.
     const righe = [
       { code: '997211', name: 'Colle Sostituito', provinciaSigla: 'XA', sostituitoDa: '997212' },
@@ -95,6 +96,28 @@ describe('istat_comuni.sostituito_da — Postgres reale', () => {
         ...(await servizio.searchComuni('Fuso Uguale')),
       ]
       expect(trovati.map(c => c.code)).toEqual(['997212', '997214'])
+    })
+
+    it.each([
+      ['Colle Sostituito', 'XA', '997212'],
+      ['Colle Sostituito', 'XB', '997212'],
+      ['colle sostituito', undefined, '997212'],
+      ['Fuso Uguale', 'XA', '997214'],
+    ])('%s (%s) vale il codice %s', async (nome, sigla, atteso) => {
+      expect((await servizio.findComuneByName(nome, sigla))?.code).toBe(atteso)
+    })
+
+    it('preferisce la riga attuale a quella superata', async () => {
+      expect(await servizio.findComuneByName('Fuso Uguale')).toMatchObject({
+        code: '997214',
+        sostituitoDa: null,
+      })
+    })
+
+    it('RENTRI riceve il codice del successore', async () => {
+      const risolutore = new RisolutoreComuneIstat({ db } as never)
+      expect(await risolutore.risolvi('Colle Sostituito', 'XA')).toBe('997212')
+      expect(await risolutore.risolvi('Fuso Uguale', 'XA')).toBe('997214')
     })
   })
 })

@@ -13,6 +13,7 @@ import type {
 } from './comunicazioni-tracciato.port'
 import type { SedeDettaglio } from './lettore-dettagli-tracciato'
 import type { MovimentoOrso } from './lettore-movimenti-orso'
+import { codiceAttuale } from '../reference-data/comune-attuale'
 
 export type DbIstat = Pick<PrismaClient, 'istatComune' | 'istatProvincia'>
 
@@ -40,7 +41,16 @@ export interface ComuneNoto {
   name: string
   provinciaSigla: string
   cap: string | null
+  sostituitoDa?: string | null
 }
+
+const SELEZIONE = {
+  code: true,
+  name: true,
+  provinciaSigla: true,
+  cap: true,
+  sostituitoDa: true,
+} as const
 
 export interface SedeIstat {
   comune: string
@@ -49,7 +59,10 @@ export interface SedeIstat {
   codiceIstatForzato?: string | null
 }
 
-/** Catalogo ISTAT caricato in due query fisse (comuni delle province coinvolte, tutte le province). */
+/**
+ * Catalogo ISTAT caricato in due query fisse (comuni delle province coinvolte, tutte le province), più una
+ * se fra quei comuni ce ne sono di superati il cui successore sta in un'altra provincia.
+ */
 export class CatalogoIstat {
   private constructor(
     private readonly comuniPerNome: ReadonlyMap<string, ComuneNoto>,
@@ -82,15 +95,29 @@ export class CatalogoIstat {
                 ...(forzati.length > 0 ? [{ code: { in: forzati } }] : []),
               ],
             },
-            select: { code: true, name: true, provinciaSigla: true, cap: true },
+            select: SELEZIONE,
           })
-        : Promise.resolve([]),
+        : Promise.resolve([] as ComuneNoto[]),
       db.istatProvincia.findMany({ select: { sigla: true, code: true, regione: true } }),
     ])
+    const letti = new Set(comuni.map(c => c.code))
+    const successori = [...new Set(comuni.flatMap(c => c.sostituitoDa ?? []))].filter(
+      c => !letti.has(c)
+    )
+    if (successori.length > 0) {
+      comuni.push(
+        ...(await db.istatComune.findMany({
+          where: { OR: [{ code: { in: successori } }] },
+          select: SELEZIONE,
+        }))
+      )
+    }
     const perNome = new Map<string, ComuneNoto>()
     const perCodice = new Map<string, ComuneNoto>()
     for (const c of comuni) {
-      perNome.set(`${c.provinciaSigla}|${chiaveNomeComune(c.name)}`, c)
+      const chiave = `${c.provinciaSigla}|${chiaveNomeComune(c.name)}`
+      // A parità di nome e provincia vale la riga attuale.
+      if (!c.sostituitoDa || !perNome.has(chiave)) perNome.set(chiave, c)
       perCodice.set(c.code, c)
     }
     return new CatalogoIstat(
@@ -117,8 +144,11 @@ export class CatalogoIstat {
       const sigla = sede.provincia.trim().toUpperCase()
       const c = this.comuniPerNome.get(`${sigla}|${chiaveNomeComune(sede.comune)}`)
       if (c) {
-        istat6 = c.code
-        nomeRegione = this.provinciePerSigla.get(sigla)
+        istat6 = codiceAttuale(c)
+        // Il successore può stare in un'altra provincia: codice e regione devono restare coerenti.
+        nomeRegione = c.sostituitoDa
+          ? this.provinciePerCodice.get(istat6.slice(0, 3))
+          : this.provinciePerSigla.get(sigla)
       }
     }
     if (!istat6 || !nomeRegione) return null
