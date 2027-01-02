@@ -297,6 +297,19 @@ describe('ReferenceDataSeederService', () => {
         expect(scritti()).toEqual([['058091', null, null]])
       })
 
+      it.each(['nota libera', '1234567', '09903'])(
+        'una sesta colonna che non è un codice (%s) non è una sostituzione',
+        async valore => {
+          http.get.mockReturnValue(of({ data: `h\n058091;Roma;RM;H501;00100;${valore}\n` }))
+          inTabella(['058091', null])
+          await make().seedIfEmpty()
+          expect(prisma.istatComune.upsert).not.toHaveBeenCalled()
+
+          await make().seedComuni()
+          expect(scritti()).toEqual([['058091', null, null]])
+        }
+      )
+
       it('un CSV esterno a 5 colonne vale come nessuna sostituzione', async () => {
         http.get.mockReturnValue(of({ data: 'h\n058091;Roma;RM;H501;00100\n' }))
         inTabella(['058091', null])

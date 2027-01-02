@@ -22,6 +22,10 @@ export type ReferenceDataset =
 const mancanti = (righe: string[][], presenti: ReadonlySet<string>) =>
   righe.filter(r => r[0] && !presenti.has(r[0]))
 
+/** Sesta colonna dei comuni: solo un codice ISTAT; ogni altro contenuto vale «non sostituito». */
+const codiceSuccessore = (testo: string | undefined) =>
+  testo && /^\d{6}$/.test(testo) ? testo : null
+
 /** Numero entro ±massimo: un campo vuoto o testuale non lo è. */
 const eGradoValido = (testo: string | undefined, massimo: number) =>
   !!testo?.trim() && Math.abs(Number(testo)) <= massimo
@@ -135,7 +139,7 @@ export class ReferenceDataSeederService implements OnModuleInit {
       const sostituiti = new Map(presenti.map(c => [c.code, c.sostituitoDa]))
       return this.upsertComuni(
         righe.filter(
-          r => r[0] && (!sostituiti.has(r[0]) || sostituiti.get(r[0]) !== (r[5] || null))
+          r => r[0] && (!sostituiti.has(r[0]) || sostituiti.get(r[0]) !== codiceSuccessore(r[5]))
         )
       )
     })
@@ -277,14 +281,14 @@ export class ReferenceDataSeederService implements OnModuleInit {
               provinciaSigla: (r[2] || '').toUpperCase(),
               codiceCatastale: r[3] || null,
               cap: r[4] || null,
-              sostituitoDa: r[5] || null,
+              sostituitoDa: codiceSuccessore(r[5]),
             },
             update: {
               name: r[1] || '',
               provinciaSigla: (r[2] || '').toUpperCase(),
               codiceCatastale: r[3] || null,
               cap: r[4] || null,
-              sostituitoDa: r[5] || null,
+              sostituitoDa: codiceSuccessore(r[5]),
             },
           })
         : null
