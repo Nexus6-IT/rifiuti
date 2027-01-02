@@ -589,11 +589,16 @@ export class SostaTecnicaRentriUseCase {
       richiedeConferma: false,
     }
     // Senza invii in sospeso non si prenota nulla: una firma da riprendere non deve essere bloccata.
-    const { soggetto, altri } = this.daRiconciliare(await this.eventi.elenca(tenantId, firId))
-    if (!soggetto && altri.length === 0) return niente
+    const leggi = async () => this.daRiconciliare(await this.eventi.elenca(tenantId, firId))
+    const prima = await leggi()
+    if (!prima.soggetto && prima.altri.length === 0) return niente
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let riconciliazione: Riconciliazione
+    let soggetto: EventoFirRentri | null
     try {
+      // L'esito si decide su cio' che c'e' ORA: fra la prima lettura e la prenotazione un altro puo' avere
+      // chiuso l'invio, e non va detto che l'ente lo ha rifiutato.
+      ;({ soggetto } = await leggi())
       riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
     } finally {
       await this.rilascia(prenotazione)
