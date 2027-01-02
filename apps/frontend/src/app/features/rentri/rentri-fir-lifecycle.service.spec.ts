@@ -31,4 +31,11 @@ describe('RentriFirLifecycleService: reinvio confermato', () => {
     service.aggiungiAnnotazione('fir-1', 'nota', conferma).subscribe()
     expect(corpo('/fir-1/annotazione')).toEqual({ testo: 'nota', reinvioConfermato: conferma })
   })
+
+  it('verifica della sosta tecnica: POST su sosta-tecnica/verifica', () => {
+    service.verificaSostaTecnica('fir-1').subscribe()
+    const richiesta = http.expectOne(r => r.url.endsWith('/fir-1/sosta-tecnica/verifica'))
+    expect(richiesta.request.method).toBe('POST')
+    expect(richiesta.request.body).toEqual({})
+  })
 })

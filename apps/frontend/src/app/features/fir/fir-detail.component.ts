@@ -600,6 +600,31 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
+            @if (canVerificareSostaTecnica(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-sosta-tecnica-verifica"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-info-circle" aria-hidden="true"></i>
+                  L'esito dell'invio della sosta tecnica non è arrivato. WasteFlow non la reinvia da
+                  solo: controlla con l'ente se la sosta è stata registrata.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
+                    label="Verifica con l'ente"
+                    icon="pi pi-refresh"
+                    [loading]="verificaSostaInCorso()"
+                    (onClick)="verificaSostaTecnica(f)"
+                    data-testid="fir-detail-sosta-tecnica-verifica-btn"
+                  />
+                </div>
+              </div>
+            }
             @if (canFirmareTrasbordoTotale(f)) {
               <div
                 class="firma-in-attesa"
@@ -2878,6 +2903,7 @@ export class FirDetailComponent implements OnInit {
   protected readonly trasbordoDialogVisible = signal(false)
   protected readonly trasbordoInCorso = signal(false)
   protected readonly verificaTrasbordoInCorso = signal(false)
+  protected readonly verificaSostaInCorso = signal(false)
   protected readonly trasbordoErrore = signal<string | null>(null)
   protected readonly trasbordoTrasportatori = signal<Trasportatore[]>([])
   /** Totale in anagrafica: se supera quelli caricati (100) il dialog lo dice. */
@@ -3610,6 +3636,7 @@ export class FirDetailComponent implements OnInit {
       this.canFirmareTrasbordoTotale(fir) ||
       this.trasbordoInAttesaDelNuovo(fir) ||
       this.canVerificareTrasbordoTotale(fir) ||
+      this.canVerificareSostaTecnica(fir) ||
       this.canIndicareNuovoDestinatario(fir) ||
       this.canFirmareDestinatarioSuccessivo(fir) ||
       this.canVerificareNuovoDestinatario(fir) ||
@@ -4094,6 +4121,72 @@ export class FirDetailComponent implements OnInit {
         this.sostaErrore.set(
           this.extractError(err, "Errore nell'invio della sosta tecnica a RENTRI")
         )
+        this.reload()
+      },
+    })
+  }
+
+  /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro di sosta e' senza esito, qualunque cosa proponga `/azioni`. */
+  canVerificareSostaTecnica(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito(
+        'SostaTecnica',
+        e => this.azzeraStorico(e) || this.accettata(e, 'AcquisizioneFirmaSostaTecnica')
+      ) !== null
+    )
+  }
+
+  verificaSostaTecnica(fir: FIR): void {
+    if (this.verificaSostaInCorso()) return
+    this.verificaSostaInCorso.set(true)
+    this.rentriFirLifecycleService.verificaSostaTecnica(fir.id).subscribe({
+      next: esito => {
+        this.verificaSostaInCorso.set(false)
+        const messaggi = {
+          PRESENTE: {
+            severity: 'success',
+            detail: "L'ente ha registrato la sosta tecnica.",
+          },
+          ASSENTE:
+            esito.richiedeConferma === false
+              ? {
+                  severity: 'warn',
+                  detail:
+                    "L'ente ha rifiutato l’invio della sosta tecnica: puoi dichiararla di nuovo.",
+                }
+              : {
+                  severity: 'warn',
+                  detail:
+                    "L'ente non mostra nessuna sosta tecnica. Puoi dichiararla di nuovo: se lo ripeti ti chiediamo conferma.",
+                },
+          NIENTE_DA_VERIFICARE: {
+            severity: 'info',
+            detail: 'Non c’è nessun invio da verificare.',
+          },
+        } as const
+        this.messageService.add({
+          summary: 'Verifica con l’ente',
+          // Ogni altro esito (`ALTRO…`): l'ente mostra solo soste diverse dalla nostra.
+          ...(esito.esito === 'ALTRA_SOSTA' || !messaggi[esito.esito]
+            ? {
+                severity: 'warn',
+                detail:
+                  "L'ente non mostra la sosta inviata dalla tua azienda. Controlla il formulario sul portale RENTRI prima di dichiararla di nuovo: se lo ripeti ti chiediamo conferma.",
+              }
+            : messaggi[esito.esito as keyof typeof messaggi]),
+        })
+        this.reload()
+      },
+      error: err => {
+        this.verificaSostaInCorso.set(false)
+        this.messageService.add({
+          severity: 'warn',
+          summary: 'Verifica con l’ente non conclusa',
+          detail: this.extractError(err, 'Impossibile verificare la sosta tecnica con l’ente'),
+          life: 10000,
+        })
         this.reload()
       },
     })
