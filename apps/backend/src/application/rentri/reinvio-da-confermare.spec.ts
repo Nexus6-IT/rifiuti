@@ -10,6 +10,7 @@ import {
   eRifiutoCerto,
   esaminaTransazione,
   esigiConferma,
+  quandoSiPotraDecidere,
   improntaPressoEnte,
   invioAperto,
   tentativiSenzaEsito,
@@ -201,6 +202,26 @@ describe('reinvio da confermare', () => {
       const incerta = invio('b', 'INCERTA', '10:16')
       const storico = [incerta, invio('a', 'INVIATA', '08:00', { n: 2 })]
       expect(messaggio(storico, incerta)).toContain('Il 18/11/2026 11:16 è stato inviato')
+    })
+
+    it('transazione in elaborazione del tentativo sostituito: si dice chi e, con la sua data', async () => {
+      const vecchio = riga('a', 'INCERTA', { transazioneId: 'tr-a', createdAt: new Date() })
+      const nuovo = riga('b', 'INCERTA', {
+        transazioneId: 'tr-b',
+        createdAt: new Date(),
+        dettaglioEnte: 'nuovo invio confermato dopo il tentativo a. x',
+      })
+      const esame = await esaminaTransazione(
+        [nuovo, vecchio],
+        nuovo,
+        async t =>
+          t === 'tr-b'
+            ? { stato: 'COMPLETATA', esito: { errore: true, validazione: [] } as never }
+            : { stato: 'IN_ELABORAZIONE' },
+        async () => undefined
+      )
+      expect(esame).toEqual({ inElaborazione: vecchio })
+      expect(quandoSiPotraDecidere(invio('a', 'INCERTA', '10:00'))).toContain('19/11/2026 11:00')
     })
   })
 })

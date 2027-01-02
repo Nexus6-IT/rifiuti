@@ -663,10 +663,10 @@ export class SostaTecnicaRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultima sosta tecnica inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
     if (!esame && altri.length === 0) return {}

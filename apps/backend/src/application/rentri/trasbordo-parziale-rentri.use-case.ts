@@ -1015,10 +1015,10 @@ export class TrasbordoParzialeRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(aperto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
 

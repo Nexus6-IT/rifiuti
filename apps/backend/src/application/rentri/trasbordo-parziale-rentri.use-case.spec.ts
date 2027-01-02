@@ -960,6 +960,26 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
       })
 
+      it('in elaborazione e il tentativo sostituito: l attesa si calcola dalla sua data', async () => {
+        const a = await conInvioPerso({}, { transazioneId: 'tr-vecchio' })
+        a.riga.createdAt = new Date('2099-01-10T10:00:00.000Z')
+        await a.eventi.registra({
+          ...a.riga,
+          transazioneId: 'tr-nuovo',
+          dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.riga.id}. timeout`,
+        })
+        a.client.leggiStatoTransazione.mockImplementation(async (_t: string, id: string) =>
+          id === 'tr-nuovo'
+            ? { stato: 'COMPLETATA', esito: { errore: true, validazione: [] } }
+            : { stato: 'IN_ELABORAZIONE' }
+        )
+
+        const errore = await a.useCase.riprendi(cmd()).catch(e => e)
+
+        expect(errore.metadata.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+        expect(errore.metadata.details).toContain('11/01/2099 11:00')
+      })
+
       it('la transazione si conclude fra le due letture del dettaglio: riconciliato, zero POST', async () => {
         const a = await conInvioPerso({}, { transazioneId: 'tr-x' })
         let conclusa = false

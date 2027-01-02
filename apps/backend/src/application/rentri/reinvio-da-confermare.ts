@@ -283,7 +283,7 @@ function eLetturaImpossibile(errore: unknown): boolean {
 
 /**
  * Primo passo della riconciliazione, uguale per tutte le operazioni: la transazione del tentativo aperto.
- * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva. Un
+ * `inElaborazione`: si aspetta, per il tentativo a cui appartiene la transazione. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva. Un
  * errore transitorio di lettura si propaga; uno definitivo manda al dettaglio (v. {@link eLetturaImpossibile}).
  * Altrimenti il tentativo da cercare nel dettaglio dell'ente; `null`: nessuno.
  */
@@ -293,7 +293,9 @@ export async function esaminaTransazione(
   leggiStato: (transazioneId: string) => Promise<Parameters<typeof classificaTransazione>[0]>,
   registra: (riga: NuovoEventoFirRentri) => Promise<void>
 ): Promise<
-  { pendente: EventoFirRentri; ancoraInElaborazione: boolean } | 'IN_ELABORAZIONE' | null
+  | { pendente: EventoFirRentri; ancoraInElaborazione: boolean }
+  | { inElaborazione: EventoFirRentri }
+  | null
 > {
   let pendente = aperto
   while (pendente) {
@@ -305,7 +307,7 @@ export async function esaminaTransazione(
       if (!eLetturaImpossibile(errore)) throw errore
       esito = 'DA_VERIFICARE'
     }
-    if (esito === 'IN_ELABORAZIONE') return esito
+    if (esito === 'IN_ELABORAZIONE') return { inElaborazione: pendente }
     if (esito !== 'RIFIUTATA') {
       return { pendente, ancoraInElaborazione: esito === 'ANCORA_IN_ELABORAZIONE' }
     }

@@ -702,10 +702,10 @@ export class TrasbordoTotaleRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultimo trasbordo totale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
     // Transazione conclusa con errore e nessun tentativo precedente: l'ente non ha il trasbordo.
