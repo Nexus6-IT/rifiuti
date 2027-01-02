@@ -151,6 +151,8 @@ export interface EsitoVerificaNuovoDestinatario {
   operazione: string
   esito: EsitoRiconciliazioneDestinatario
   destinatarioLocaleCreato?: boolean
+  /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
+  richiedeConferma: boolean
 }
 
 /** Dopo l'invio la firma si chiede da {@link NuovoDestinatarioRentriUseCase.firma}: qui nessuna richiesta parte. */
@@ -462,16 +464,13 @@ export class NuovoDestinatarioRentriUseCase {
     const { firId, tenantId, utenteId, correlationId } = comando
     const fir = await this.leggiFirLegato(firId, tenantId)
     await this.verificaModulo(tenantId)
-    const { esito, destinatarioLocaleCreato } = await this.riconciliaSottoPrenotazione(
-      fir,
-      tenantId,
-      utenteId,
-      correlationId
-    )
+    const { esito, destinatarioLocaleCreato, daConfermare } =
+      await this.riconciliaSottoPrenotazione(fir, tenantId, utenteId, correlationId)
     return {
       operazione: OPERAZIONE_INVIO,
       esito,
       ...(destinatarioLocaleCreato !== undefined && { destinatarioLocaleCreato }),
+      richiedeConferma: daConfermare !== undefined,
     }
   }
 

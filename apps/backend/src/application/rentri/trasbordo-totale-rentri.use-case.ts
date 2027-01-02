@@ -152,6 +152,8 @@ export interface EsitoVerificaTrasbordoTotale {
   esito: EsitoRiconciliazione
   /** Solo con `PRESENTE`: `false` se la tratta locale non si e' potuta salvare (l'ente ha comunque il trasbordo). */
   trattaLocaleCreata?: boolean
+  /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
+  richiedeConferma: boolean
 }
 
 export interface ComandoFirmaTrasbordoTotale {
@@ -479,7 +481,7 @@ export class TrasbordoTotaleRentriUseCase {
     const { firId, tenantId, utenteId, correlationId } = comando
     const fir = await this.leggiFirLegato(firId, tenantId)
     await this.verificaModulo(tenantId)
-    const { esito, trattaLocaleCreata } = await this.riconciliaSottoPrenotazione(
+    const { esito, trattaLocaleCreata, daConfermare } = await this.riconciliaSottoPrenotazione(
       fir,
       tenantId,
       utenteId,
@@ -489,6 +491,7 @@ export class TrasbordoTotaleRentriUseCase {
       operazione: OPERAZIONE_INVIO,
       esito,
       ...(trattaLocaleCreata !== undefined && { trattaLocaleCreata }),
+      richiedeConferma: daConfermare !== undefined,
     }
   }
 
