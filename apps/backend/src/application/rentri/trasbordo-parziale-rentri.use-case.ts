@@ -1065,6 +1065,7 @@ export class TrasbordoParzialeRentriUseCase {
     }
     if (!daConfermare) return null
     const tentativo = esigiConferma({
+      storico,
       rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
       cosa: `il trasbordo parziale del formulario figlio ${numeroFiglio}`,
       oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",
@@ -1190,6 +1191,7 @@ export class TrasbordoParzialeRentriUseCase {
     // Una domanda alla volta: l'impronta comprende tutti i tentativi aperti.
     const [{ numero, esame }, ...altri] = daChiedere
     const tentativo = esigiConferma({
+      storico,
       rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
       cosa: `il trasbordo parziale del formulario figlio ${numero}, poi annullato in WasteFlow`,
       oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",

@@ -852,6 +852,7 @@ export class AnnotazioneRentriUseCase {
     if (!daConfermare) return null
     const testo = (daConfermare.payload as { annotazione?: string } | null)?.annotazione
     const tentativo = esigiConferma({
+      storico,
       rule: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
       cosa: testo ? descriviAnnotazione(testo) : "un'annotazione",
       oraPressoEnte:

@@ -818,6 +818,7 @@ export class TrasbordoTotaleRentriUseCase {
     if (!daConfermare) return null
     const inviato = corpoDaPayload(daConfermare.payload)
     const tentativo = esigiConferma({
+      storico,
       rule: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
       cosa: inviato ? descriviTrasbordo(inviato) : 'un trasbordo totale',
       oraPressoEnte: pressoEnte

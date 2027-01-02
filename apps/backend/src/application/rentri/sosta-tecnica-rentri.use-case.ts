@@ -807,6 +807,7 @@ export class SostaTecnicaRentriUseCase {
     if (!daConfermare) return null
     const inviato = corpoDaPayload(daConfermare.payload)
     const tentativo = esigiConferma({
+      storico,
       rule: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
       cosa: inviato ? descriviSosta(inviato) : 'una sosta tecnica',
       oraPressoEnte:

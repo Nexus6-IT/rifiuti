@@ -100,6 +100,20 @@ export function motivoNonPartita(errore: unknown): string {
   return `la richiesta non è partita verso l'ente (${causa}): nessuna operazione è stata inviata, riprova.`
 }
 
+/**
+ * Quando e' partito il tentativo: la sua riga INVIATA (storico dal piu' recente), scritta prima del POST. La
+ * riga INCERTA ha l'ora in cui si e' smesso di aspettare l'esito. Solo per cio' che si mostra.
+ */
+function inviatoIl(storico: readonly EventoFirRentri[], tentativo: EventoFirRentri): Date {
+  const indice = storico.findIndex(r => r.id === tentativo.id)
+  if (tentativo.esito !== 'INCERTA' || indice < 0) return tentativo.createdAt
+  const corpo = JSON.stringify(tentativo.payload)
+  const prima = storico
+    .slice(indice + 1)
+    .find(r => r.operazione === tentativo.operazione && JSON.stringify(r.payload) === corpo)
+  return prima?.esito === 'INVIATA' ? prima.createdAt : tentativo.createdAt
+}
+
 /** La domanda: 409 `*_REINVIO_DA_CONFERMARE` con `metadata.conferma`. */
 export function domandaDiReinvio(domanda: {
   rule: string
@@ -110,16 +124,19 @@ export function domandaDiReinvio(domanda: {
   /** La transazione e' ancora aperta presso l'ente dopo 24 ore. */
   ancoraInElaborazione?: boolean
   tentativo: EventoFirRentri
+  /** Lo storico che contiene il tentativo, dal piu' recente. */
+  storico: readonly EventoFirRentri[]
   pressoEnte: string
 }): DomainException {
-  const { rule, cosa, oraPressoEnte, ancoraInElaborazione, tentativo, pressoEnte } = domanda
+  const { rule, cosa, oraPressoEnte, ancoraInElaborazione, tentativo, storico, pressoEnte } =
+    domanda
   const conferma: ConfermaReinvio = { tentativo: tentativo.id, pressoEnte }
   const elaborazione = ancoraInElaborazione
     ? "l'ente la dà ancora in elaborazione dopo oltre 24 ore; "
     : ''
   return richiestaDiConferma(
     rule,
-    `Il ${dataOraItaliana(tentativo.createdAt)} è stato inviato ${cosa}: l'esito non è arrivato e ` +
+    `Il ${dataOraItaliana(inviatoIl(storico, tentativo))} è stato inviato ${cosa}: l'esito non è arrivato e ` +
       `${elaborazione}${oraPressoEnte} Se invii di nuovo può risultare due volte: prima controlla sul portale RENTRI.`,
     conferma
   )

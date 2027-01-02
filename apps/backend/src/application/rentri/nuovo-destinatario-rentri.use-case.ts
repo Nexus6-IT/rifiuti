@@ -808,6 +808,7 @@ export class NuovoDestinatarioRentriUseCase {
     if (!daConfermare) return null
     const corpo = daConfermare.payload as { denominazione?: unknown } | null
     const tentativo = esigiConferma({
+      storico,
       rule: 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
       cosa:
         typeof corpo?.denominazione === 'string'

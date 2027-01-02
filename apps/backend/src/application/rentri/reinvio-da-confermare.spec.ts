@@ -9,6 +9,7 @@ import {
   dataOraItaliana,
   eRifiutoCerto,
   esaminaTransazione,
+  esigiConferma,
   improntaPressoEnte,
   invioAperto,
   tentativiSenzaEsito,
@@ -164,5 +165,42 @@ describe('reinvio da confermare', () => {
       dettaglioEnte: 'nuovo invio confermato dopo il tentativo a. 429',
     })
     expect(invioAperto([rifiutata, riga('a', 'INCERTA')], 'X')?.id).toBe('a')
+  })
+  describe('ora mostrata nella domanda e nell attesa', () => {
+    const alle = (ora: string) => new Date(`2026-11-18T${ora}:00.000Z`)
+    const invio = (
+      i: string,
+      esito: EventoFirRentri['esito'],
+      ora: string,
+      payload: unknown = { n: 1 }
+    ) => riga(i, esito, { createdAt: alle(ora), payload: payload as never })
+    const messaggio = (storico: EventoFirRentri[], tentativo: EventoFirRentri): string => {
+      try {
+        esigiConferma({
+          rule: 'R',
+          cosa: 'x',
+          oraPressoEnte: 'y',
+          tentativo,
+          storico,
+          voci: [],
+          conferma: undefined,
+        })
+      } catch (e) {
+        return (e as { metadata: { details: string } }).metadata.details
+      }
+      throw new Error('attesa la domanda')
+    }
+
+    it('la domanda dice l ora della INVIATA di quel tentativo, non di quando l esito e mancato', () => {
+      const incerta = invio('b', 'INCERTA', '10:16')
+      const storico = [incerta, invio('a', 'INVIATA', '10:00'), invio('z', 'INVIATA', '08:00')]
+      expect(messaggio(storico, incerta)).toContain('Il 18/11/2026 11:00 è stato inviato')
+    })
+
+    it('senza la sua INVIATA resta l ora della riga, non quella di un invio di altri dati', () => {
+      const incerta = invio('b', 'INCERTA', '10:16')
+      const storico = [incerta, invio('a', 'INVIATA', '08:00', { n: 2 })]
+      expect(messaggio(storico, incerta)).toContain('Il 18/11/2026 11:16 è stato inviato')
+    })
   })
 })
