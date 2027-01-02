@@ -238,6 +238,59 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
     expect(domenica).toMatchObject({ zonaId: zona, fuoriGiornoZona: false })
   })
 
+  describe('comuni sostituiti', () => {
+    const righe = [
+      { code: '997111', name: 'Poggio Passato', provinciaSigla: 'XA', sostituitoDa: '997112' },
+      { code: '997112', name: 'Poggio Passato', provinciaSigla: 'XB', sostituitoDa: null },
+      { code: '997113', name: 'Villa Prima', provinciaSigla: 'XA', sostituitoDa: '997115' },
+      { code: '997114', name: 'Villa Seconda', provinciaSigla: 'XA', sostituitoDa: '997115' },
+      { code: '997115', name: 'Villa Unita', provinciaSigla: 'XA', sostituitoDa: null },
+    ]
+    const codici = righe.map(r => r.code)
+
+    beforeAll(async () => {
+      await owner.istatComune.deleteMany({ where: { code: { in: codici } } })
+      await owner.istatComune.createMany({ data: righe })
+    })
+    afterAll(() => owner.istatComune.deleteMany({ where: { code: { in: codici } } }))
+
+    async function zonaCon(a: AziendaGiri, nome: string, codiceIstat: string): Promise<string> {
+      const zona = await owner.zonaGiro.create({
+        data: { tenantId: a.t, nome, giorniSettimana: 1 },
+      })
+      await owner.zonaGiroComune.create({
+        data: { tenantId: a.t, zonaId: zona.id, codiceIstat },
+      })
+      return zona.id
+    }
+
+    async function zonaDelRitiro(a: AziendaGiri, comune: string, provincia: string) {
+      const p = await creaDittaConRuolo(owner, a.t, 'PRODUTTORE', { comune, provincia })
+      const id = await creaRitiro(owner, a, {
+        produttoreId: p.ruoloId,
+        produttoreSedeId: p.sedeId,
+      })
+      return (await carica(a)).input.ritiri.find(r => r.id === id)?.zonaId
+    }
+
+    it.each([
+      ['zona vecchia, sede nuova', '997111', 'XB'],
+      ['zona nuova, sede vecchia', '997112', 'XA'],
+    ])('%s: combaciano', async (_caso, codice, provincia) => {
+      const a = await azienda()
+      const zona = await zonaCon(a, 'Nord', codice)
+      expect(await zonaDelRitiro(a, 'Poggio Passato', provincia)).toBe(zona)
+    })
+
+    it('comuni fusi in zone diverse: ognuno resta nella sua', async () => {
+      const a = await azienda()
+      const prima = await zonaCon(a, 'Prima', '997113')
+      const seconda = await zonaCon(a, 'Seconda', '997114')
+      expect(await zonaDelRitiro(a, 'Villa Prima', 'XA')).toBe(prima)
+      expect(await zonaDelRitiro(a, 'Villa Seconda', 'XA')).toBe(seconda)
+    })
+  })
+
   it("i dati di un'altra azienda non si caricano mai", async () => {
     const a = await azienda()
     const b = await azienda()

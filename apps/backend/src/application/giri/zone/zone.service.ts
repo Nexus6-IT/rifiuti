@@ -13,6 +13,7 @@ import {
   type DatiZona,
   type ZonaVista,
 } from './zone.tipi'
+import { codiceAttuale } from '../../reference-data/comune-attuale'
 
 type Tx = Prisma.TransactionClient
 
@@ -132,16 +133,29 @@ export class ZoneService {
     await this.verificaComuniLiberi(tx, tenantId, v.codiciIstat, zonaId)
   }
 
+  /**
+   * Un comune, con il codice vecchio o con il nuovo, sta in una sola zona. I codici che la zona ha già non
+   * si ricontrollano: le zone salvate prima di una sostituzione si devono poter salvare ancora.
+   */
+
   private async verificaComuniLiberi(
     tx: Tx,
     tenantId: string,
     codici: string[],
     zonaId: string | null
   ): Promise<void> {
+    const suoi = zonaId
+      ? await tx.zonaGiroComune.findMany({
+          where: { tenantId, zonaId },
+          select: { codiceIstat: true },
+        })
+      : []
+    const giaSuoi = new Set(suoi.map(c => c.codiceIstat))
+    const nuovi = codici.filter(c => !giaSuoi.has(c))
     const occupato = await tx.zonaGiroComune.findFirst({
       where: {
         tenantId,
-        codiceIstat: { in: codici },
+        codiceIstat: { in: await this.equivalenti(tx, nuovi) },
         ...(zonaId ? { NOT: { zonaId } } : {}),
       },
       orderBy: { codiceIstat: 'asc' },
@@ -153,6 +167,20 @@ export class ZoneService {
       select: { name: true },
     })
     throw new ComuneGiaInZonaError(comune?.name ?? occupato.codiceIstat, occupato.zona.nome)
+  }
+
+  /** I codici dati, più ogni altro codice del catalogo che oggi indica lo stesso comune. */
+  private async equivalenti(tx: Tx, codici: string[]): Promise<string[]> {
+    const dati = await tx.istatComune.findMany({
+      where: { code: { in: codici } },
+      select: { code: true, sostituitoDa: true },
+    })
+    const attuali = dati.map(codiceAttuale)
+    const stessi = await tx.istatComune.findMany({
+      where: { OR: [{ code: { in: attuali } }, { sostituitoDa: { in: attuali } }] },
+      select: { code: true },
+    })
+    return [...new Set([...codici, ...stessi.map(c => c.code)])]
   }
 
   private async collega(tx: Tx, tenantId: string, zonaId: string, v: ValoriZona): Promise<void> {
