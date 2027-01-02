@@ -480,6 +480,22 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toEqual([])
     })
 
+    it('accettato da un altro prima della prenotazione: l esito si decide sullo storico riletto', async () => {
+      const a = await conInvioIncerto({ successive: [] })
+      const elenca = a.eventi.elenca.bind(a.eventi)
+      jest.spyOn(a.eventi, 'elenca').mockImplementationOnce(async (t, f) => {
+        const prima = await elenca(t, f)
+        const pendente = a.eventi.righe.find(r => r.esito === 'INCERTA')!
+        await a.eventi.registra({ ...pendente, esito: 'ACCETTATA', dettaglioEnte: null })
+        return prima
+      })
+
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+    })
+
     it('l ente non mostra nulla e la finestra e passata: ASSENTE, invio ancora aperto, nessuno snapshot', async () => {
       const a = await conInvioIncerto({ successive: [] })
       for (const r of a.eventi.righe) r.createdAt = new Date(Date.now() - 60 * 60 * 1000)

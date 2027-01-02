@@ -1246,6 +1246,57 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
+    it.each([
+      [
+        'un altra sosta',
+        [{ ...CORPO, luogo_stazionamento: 'Piazzale B', dati_firma: { data_firma: 'x' } }],
+      ],
+      ['una voce illeggibile', [{ sconosciuto: true }]],
+    ])('la nostra manca ma l ente mostra %s: ALTRA_SOSTA', async (_n, soste) => {
+      const a = ambiente({ soste })
+      await invioPerso(a)
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'ALTRA_SOSTA',
+        richiedeConferma: true,
+      })
+      expect(await righeSosta(a)).toEqual(['INCERTA'])
+      soloLettura(a)
+    })
+
+    it('accettato da un altro prima della prenotazione: l esito si decide sullo storico riletto', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a)
+      const elenca = a.eventi.elenca.bind(a.eventi)
+      jest.spyOn(a.eventi, 'elenca').mockImplementationOnce(async (t, f) => {
+        const prima = await elenca(t, f)
+        const pendente = a.eventi.righe.find(r => r.esito === 'INCERTA')!
+        await a.eventi.registra({ ...pendente, esito: 'ACCETTATA', dettaglioEnte: null })
+        return prima
+      })
+
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+    })
+
+    it('ultimo invio chiuso e uno piu vecchio aperto: nulla da verificare, ma reinviare il vecchio chiede', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a)
+      await sostaNostraInSospeso(a, { ...CORPO, luogo_stazionamento: 'Piazzale B' })
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+      soloLettura(a)
+      await domanda(a)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
     it('transazione conclusa con errore: ASSENTE senza conferma', async () => {
       const a = ambiente({ soste: [] })
       await invioPerso(a, 3600_000, 'tr-x')

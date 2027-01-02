@@ -963,6 +963,23 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(nulla.client.leggiFormulario).not.toHaveBeenCalled()
     })
 
+    it('accettato da un altro prima della prenotazione: l esito si decide sullo storico riletto', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const elenca = a.eventi.elenca.bind(a.eventi)
+      jest.spyOn(a.eventi, 'elenca').mockImplementationOnce(async (t, f) => {
+        const prima = await elenca(t, f)
+        const pendente = a.eventi.righe.find(r => r.esito === 'INCERTA')!
+        await a.eventi.registra({ ...pendente, esito: 'ACCETTATA', dettaglioEnte: null })
+        return prima
+      })
+
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+    })
+
     it('verifica: richiedeConferma distingue l invio rimasto aperto dal rifiuto certo', async () => {
       const verifica = (a: ReturnType<typeof ambiente>) =>
         a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })

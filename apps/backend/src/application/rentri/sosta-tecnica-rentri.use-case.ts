@@ -159,8 +159,11 @@ export interface ComandoVerificaSostaTecnica {
 
 export interface EsitoVerificaSostaTecnica {
   operazione: string
-  /** `ASSENTE`: l'ente non la mostra oltre la finestra, o ha concluso la transazione con errore. */
-  esito: 'PRESENTE' | 'ASSENTE' | 'NIENTE_DA_VERIFICARE'
+  /**
+   * `ASSENTE`: l'ente non la mostra oltre la finestra, o ha concluso la transazione con errore. `ALTRA_SOSTA`:
+   * non c'e' la nostra, ma l'ente mostra altre soste o voci che WasteFlow non riesce a leggere.
+   */
+  esito: 'PRESENTE' | 'ALTRA_SOSTA' | 'ASSENTE' | 'NIENTE_DA_VERIFICARE'
   /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
   richiedeConferma: boolean
 }
@@ -586,20 +589,26 @@ export class SostaTecnicaRentriUseCase {
       richiedeConferma: false,
     }
     // Senza invii in sospeso non si prenota nulla: una firma da riprendere non deve essere bloccata.
-    const { soggetto, altri } = this.daRiconciliare(await this.eventi.elenca(tenantId, firId))
-    if (!soggetto && altri.length === 0) return niente
+    const leggi = async () => this.daRiconciliare(await this.eventi.elenca(tenantId, firId))
+    const prima = await leggi()
+    if (!prima.soggetto && prima.altri.length === 0) return niente
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let riconciliazione: Riconciliazione
+    let soggetto: EventoFirRentri | null
     try {
+      // L'esito si decide su cio' che c'e' ORA: fra la prima lettura e la prenotazione un altro puo' avere
+      // chiuso l'invio, e non va detto che l'ente lo ha rifiutato.
+      ;({ soggetto } = await leggi())
       riconciliazione = await this.riconciliaInvioSenzaEsito(fir, tenantId, correlationId)
     } finally {
       await this.rilascia(prenotazione)
     }
     if (riconciliazione.adottata) return { ...niente, esito: 'PRESENTE' }
     if (!soggetto) return niente
+    const altre = !!riconciliazione.soste?.length || !!riconciliazione.illeggibili
     return {
       ...niente,
-      esito: 'ASSENTE',
+      esito: altre ? 'ALTRA_SOSTA' : 'ASSENTE',
       richiedeConferma: riconciliazione.daConfermare !== undefined,
     }
   }
@@ -736,7 +745,8 @@ export class SostaTecnicaRentriUseCase {
       )
       if (adottata) return { adottata, soste }
     }
-    if (!esame) return { soste }
+    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
+    if (!esame) return { soste, illeggibili }
 
     const { pendente, ancoraInElaborazione } = esame
     if (Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_SOSTA_MS) {
@@ -745,7 +755,6 @@ export class SostaTecnicaRentriUseCase {
           `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_SOSTA_MS)}.`
       )
     }
-    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
     return { daConfermare: pendente, soste, ancoraInElaborazione, illeggibili }
   }
 
