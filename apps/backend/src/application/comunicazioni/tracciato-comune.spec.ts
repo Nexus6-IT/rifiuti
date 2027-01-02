@@ -157,6 +157,7 @@ describe('tracciato-comune', () => {
         istat6: '099030',
         regioneCodice: '08',
         regioneLettera: expect.any(String),
+        sigla: 'RN',
       })
       expect(c.comune('099030')?.cap).toBe('47868')
     })

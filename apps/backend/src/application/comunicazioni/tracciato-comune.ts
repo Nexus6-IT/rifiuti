@@ -34,6 +34,8 @@ export interface IstatRisolto {
   /** Regione: nome, codice ISTAT a 2 cifre e lettera del gestionale precedente. */
   regioneCodice: string
   regioneLettera: string
+  /** Solo se la sede e' su un comune superato: la sigla di provincia del successore. */
+  sigla?: string
 }
 
 export interface ComuneNoto {
@@ -137,6 +139,7 @@ export class CatalogoIstat {
   risolvi(sede: SedeIstat): IstatRisolto | null {
     let istat6: string | null = null
     let nomeRegione: string | undefined
+    let siglaSuccessore: string | undefined
     if (sede.codiceIstatForzato && /^\d{6}$/.test(sede.codiceIstatForzato)) {
       istat6 = sede.codiceIstatForzato
       nomeRegione = this.provinciePerCodice.get(istat6.slice(0, 3))
@@ -145,6 +148,7 @@ export class CatalogoIstat {
       const c = this.comuniPerNome.get(`${sigla}|${chiaveNomeComune(sede.comune)}`)
       if (c) {
         istat6 = codiceAttuale(c)
+        if (c.sostituitoDa) siglaSuccessore = this.comuniPerCodice.get(istat6)?.provinciaSigla
         // Il successore può stare in un'altra provincia: codice e regione devono restare coerenti.
         nomeRegione = c.sostituitoDa
           ? this.provinciePerCodice.get(istat6.slice(0, 3))
@@ -155,7 +159,12 @@ export class CatalogoIstat {
     const regioneCodice = codiceRegione(nomeRegione)
     const regioneLettera = letteraRegione(nomeRegione)
     if (!regioneCodice || !regioneLettera) return null
-    return { istat6, regioneCodice, regioneLettera }
+    return {
+      istat6,
+      regioneCodice,
+      regioneLettera,
+      ...(siglaSuccessore ? { sigla: siglaSuccessore } : {}),
+    }
   }
 }
 
