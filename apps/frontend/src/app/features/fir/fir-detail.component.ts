@@ -600,6 +600,31 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
+            @if (canVerificareSostaTecnica(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-sosta-tecnica-verifica"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-info-circle" aria-hidden="true"></i>
+                  L'esito dell'invio della sosta tecnica non è arrivato. WasteFlow non la reinvia da
+                  solo: controlla con l'ente se la sosta è stata registrata.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
+                    label="Verifica con l'ente"
+                    icon="pi pi-refresh"
+                    [loading]="verificaSostaInCorso()"
+                    (onClick)="verificaSostaTecnica(f)"
+                    data-testid="fir-detail-sosta-tecnica-verifica-btn"
+                  />
+                </div>
+              </div>
+            }
             @if (canFirmareTrasbordoTotale(f)) {
               <div
                 class="firma-in-attesa"
@@ -2878,6 +2903,7 @@ export class FirDetailComponent implements OnInit {
   protected readonly trasbordoDialogVisible = signal(false)
   protected readonly trasbordoInCorso = signal(false)
   protected readonly verificaTrasbordoInCorso = signal(false)
+  protected readonly verificaSostaInCorso = signal(false)
   protected readonly trasbordoErrore = signal<string | null>(null)
   protected readonly trasbordoTrasportatori = signal<Trasportatore[]>([])
   /** Totale in anagrafica: se supera quelli caricati (100) il dialog lo dice. */
@@ -3610,6 +3636,7 @@ export class FirDetailComponent implements OnInit {
       this.canFirmareTrasbordoTotale(fir) ||
       this.trasbordoInAttesaDelNuovo(fir) ||
       this.canVerificareTrasbordoTotale(fir) ||
+      this.canVerificareSostaTecnica(fir) ||
       this.canIndicareNuovoDestinatario(fir) ||
       this.canFirmareDestinatarioSuccessivo(fir) ||
       this.canVerificareNuovoDestinatario(fir) ||
@@ -3887,6 +3914,41 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  // --- Invii senza esito («Verifica con l'ente») ---
+
+  /**
+   * Come `invioAperto` del backend (storico dal piu' recente): l'ultima riga dell'operazione se `INVIATA`/`INCERTA`.
+   * Un nuovo invio confermato e poi rifiutato non chiude il tentativo che doveva sostituire: resta aperto quello.
+   * `azzera` indica le righe dopo le quali (andando indietro) non c'e' piu' nulla da verificare.
+   */
+  private invioSenzaEsito(
+    operazione: string,
+    azzera: (riga: EventoFirRentri) => boolean = () => false
+  ): EventoFirRentri | null {
+    const storico = this.eventi()
+    const aperta = (r: EventoFirRentri | undefined) =>
+      r && (r.esito === 'INVIATA' || r.esito === 'INCERTA') ? r : null
+    for (const riga of storico) {
+      if (azzera(riga)) return null
+      if (riga.operazione !== operazione) continue
+      if (riga.esito !== 'RIFIUTATA') return aperta(riga)
+      const sostituito = /^nuovo invio confermato dopo il tentativo ([^\s.]+)\./.exec(
+        riga.dettaglioEnte ?? ''
+      )?.[1]
+      return aperta(storico.find(r => r.id === sostituito))
+    }
+    return null
+  }
+
+  private accettata(riga: EventoFirRentri, operazione: string): boolean {
+    return riga.operazione === operazione && riga.esito === 'ACCETTATA'
+  }
+
+  /** Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente. */
+  private azzeraStorico(riga: EventoFirRentri): boolean {
+    return this.accettata(riga, 'Reset') || this.accettata(riga, 'RollbackFirma')
+  }
+
   // --- Sosta tecnica (FIR in viaggio, P5) ---
 
   /** Il pulsante nasce SOLO da `/azioni` (`SostaTecnica`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
@@ -4064,6 +4126,72 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro di sosta e' senza esito, qualunque cosa proponga `/azioni`. */
+  canVerificareSostaTecnica(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito(
+        'SostaTecnica',
+        e => this.azzeraStorico(e) || this.accettata(e, 'AcquisizioneFirmaSostaTecnica')
+      ) !== null
+    )
+  }
+
+  verificaSostaTecnica(fir: FIR): void {
+    if (this.verificaSostaInCorso()) return
+    this.verificaSostaInCorso.set(true)
+    this.rentriFirLifecycleService.verificaSostaTecnica(fir.id).subscribe({
+      next: esito => {
+        this.verificaSostaInCorso.set(false)
+        const messaggi = {
+          PRESENTE: {
+            severity: 'success',
+            detail: "L'ente ha registrato la sosta tecnica.",
+          },
+          ASSENTE:
+            esito.richiedeConferma === false
+              ? {
+                  severity: 'warn',
+                  detail:
+                    "L'ente ha rifiutato l’invio della sosta tecnica: puoi dichiararla di nuovo.",
+                }
+              : {
+                  severity: 'warn',
+                  detail:
+                    "L'ente non mostra nessuna sosta tecnica. Puoi dichiararla di nuovo: se lo ripeti ti chiediamo conferma.",
+                },
+          NIENTE_DA_VERIFICARE: {
+            severity: 'info',
+            detail: 'Non c’è nessun invio da verificare.',
+          },
+        } as const
+        this.messageService.add({
+          summary: 'Verifica con l’ente',
+          // Ogni altro esito (`ALTRO…`): l'ente mostra solo soste diverse dalla nostra.
+          ...(esito.esito === 'ALTRA_SOSTA' || !messaggi[esito.esito]
+            ? {
+                severity: 'warn',
+                detail:
+                  "L'ente non mostra la sosta inviata dalla tua azienda. Controlla il formulario sul portale RENTRI prima di dichiararla di nuovo: se lo ripeti ti chiediamo conferma.",
+              }
+            : messaggi[esito.esito as keyof typeof messaggi]),
+        })
+        this.reload()
+      },
+      error: err => {
+        this.verificaSostaInCorso.set(false)
+        this.messageService.add({
+          severity: 'warn',
+          summary: 'Verifica con l’ente non conclusa',
+          detail: this.extractError(err, 'Impossibile verificare la sosta tecnica con l’ente'),
+          life: 10000,
+        })
+        this.reload()
+      },
+    })
+  }
+
   firmaSostaTecnica(fir: FIR): void {
     this.firmaInCorso.set(true)
     this.rentriFirLifecycleService.firmaSostaTecnica(fir.id).subscribe({
@@ -4146,13 +4274,14 @@ export class FirDetailComponent implements OnInit {
    * `/azioni` (il nuovo trasportatore puo' avere gia' firmato). Ruolo abilitato e FIR legato, come le altre azioni.
    */
   canVerificareTrasbordoTotale(fir: FIR): boolean {
-    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.trasbordoDaVerificare()
-  }
-
-  /** L'esito dell'invio e' ignoto (INVIATA/INCERTA): si chiude con «Verifica con l'ente». */
-  protected trasbordoDaVerificare(): boolean {
-    const esito = this.trasbordoInSospeso()?.esito
-    return esito === 'INVIATA' || esito === 'INCERTA'
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito(
+        'TrasbordoTotale',
+        e => this.azzeraStorico(e) || this.accettata(e, 'AcquisizioneFirmaTrasbordoTotale')
+      ) !== null
+    )
   }
 
   /**
@@ -4378,7 +4507,9 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun trasbordo totale. Puoi dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
+              esito.richiedeConferma === false
+                ? "L'ente ha rifiutato l’invio del trasbordo totale: puoi dichiararlo di nuovo."
+                : "L'ente non mostra nessun trasbordo totale. Puoi dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_TRASBORDO: {
             severity: 'warn',
@@ -4459,16 +4590,11 @@ export class FirDetailComponent implements OnInit {
 
   /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro e' senza esito, qualunque cosa proponga `/azioni`. */
   canVerificareNuovoDestinatario(fir: FIR): boolean {
-    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.destinatarioDaVerificare()
-  }
-
-  /** L'esito dell'ultimo invio e' ignoto (INVIATA/INCERTA): come il backend, si guarda l'ultimo `NuovoDestinatario`. */
-  protected destinatarioDaVerificare(): boolean {
-    for (const e of this.eventi()) {
-      if (e.operazione === 'NuovoDestinatario')
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA'
-    }
-    return false
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito('NuovoDestinatario') !== null
+    )
   }
 
   apriDialogNuovoDestinatario(_fir: FIR): void {
@@ -4568,7 +4694,9 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun nuovo destinatario. Puoi indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
+              esito.richiedeConferma === false
+                ? "L'ente ha rifiutato l’invio del nuovo destinatario: puoi indicarlo di nuovo."
+                : "L'ente non mostra nessun nuovo destinatario. Puoi indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_DESTINATARIO: {
             severity: 'warn',
