@@ -122,6 +122,11 @@ function hashSosta(payload: unknown): string | null {
   return sha256Hex(JSON.stringify([luogo.trim(), sospensione, ripresa]))
 }
 
+/** Il tentativo senza esito che la riga ha sostituito con un nuovo invio confermato (traccia del backend). */
+function tentativoSostituito(riga: EventoFirRentri): string | undefined {
+  return /^nuovo invio confermato dopo il tentativo ([^\s.]+)\./.exec(riga.dettaglioEnte ?? '')?.[1]
+}
+
 /** Origini di legame per cui il rilascio è ammesso (R2 Task 3): mai su TRASMESSO_DA_NOI. */
 const ORIGINI_RILASCIABILI = ['ACQUISITO_DA_TERZI', 'AGGANCIO_MANUALE']
 
@@ -3801,7 +3806,10 @@ export class FirDetailComponent implements OnInit {
   private annotazioneInSospeso(): EventoFirRentri | null {
     // Come il backend: una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
     const firmate = new Set<string>()
-    for (const e of this.eventi()) {
+    const righe = this.senzaTentativiRifiutati('Annotazione', (p: unknown) =>
+      String((p as { annotazione?: unknown } | null | undefined)?.annotazione ?? '')
+    )
+    for (const e of righe) {
       if (e.operazione === 'AcquisizioneFirmaAnnotazione' && e.esito === 'ACCETTATA') {
         const hash = (e.payload as { testoSha256?: unknown } | null | undefined)?.testoSha256
         if (typeof hash !== 'string') return null
@@ -3814,7 +3822,7 @@ export class FirDetailComponent implements OnInit {
       ) {
         return null
       }
-      if (e.operazione === 'Annotazione' && e.esito !== 'RIFIUTATA') {
+      if (e.operazione === 'Annotazione') {
         const testo = (e.payload as { annotazione?: unknown } | null | undefined)?.annotazione
         if (firmate.has(sha256Hex(String(testo ?? '')))) continue
         return e
@@ -3932,12 +3940,39 @@ export class FirDetailComponent implements OnInit {
       if (azzera(riga)) return null
       if (riga.operazione !== operazione) continue
       if (riga.esito !== 'RIFIUTATA') return aperta(riga)
-      const sostituito = /^nuovo invio confermato dopo il tentativo ([^\s.]+)\./.exec(
-        riga.dettaglioEnte ?? ''
-      )?.[1]
+      const sostituito = tentativoSostituito(riga)
       return aperta(storico.find(r => r.id === sostituito))
     }
     return null
+  }
+
+  /**
+   * Lo storico senza i tentativi di `operazione` chiusi da una `RIFIUTATA`: la riga del rifiuto e le
+   * `INVIATA`/`INCERTA` dello stesso contenuto. Dopo un reinvio confermato e poi rifiutato resta il tentativo
+   * che doveva sostituire. Le `ACCETTATA` restano sempre; un contenuto illeggibile (`null`) non si accoppia.
+   */
+  private senzaTentativiRifiutati(
+    operazione: string,
+    identita: (payload: unknown) => string | null
+  ): EventoFirRentri[] {
+    const storico = this.eventi()
+    const chiusi = new Set<string>()
+    const attesi = new Map<string, string>()
+    return storico.filter(riga => {
+      if (riga.operazione !== operazione || riga.esito === 'ACCETTATA') return true
+      const id = identita(riga.payload)
+      if (id === null) return riga.esito !== 'RIFIUTATA'
+      const atteso = attesi.get(id)
+      if (atteso !== undefined) {
+        if (atteso !== riga.id) return false
+        attesi.delete(id)
+      }
+      if (riga.esito !== 'RIFIUTATA') return !chiusi.has(id)
+      const sostituito = storico.find(r => r.id === tentativoSostituito(riga))
+      if (sostituito && identita(sostituito.payload) === id) attesi.set(id, sostituito.id)
+      else chiusi.add(id)
+      return false
+    })
   }
 
   private accettata(riga: EventoFirRentri, operazione: string): boolean {
@@ -4009,7 +4044,7 @@ export class FirDetailComponent implements OnInit {
    */
   private sostaInSospeso(): EventoFirRentri | null {
     const firmate = new Set<string>()
-    for (const e of this.eventi()) {
+    for (const e of this.senzaTentativiRifiutati('SostaTecnica', hashSosta)) {
       if (e.operazione === 'AcquisizioneFirmaSostaTecnica' && e.esito === 'ACCETTATA') {
         const hash = (e.payload as { sostaSha256?: unknown } | null | undefined)?.sostaSha256
         if (typeof hash !== 'string') return null
@@ -4021,7 +4056,7 @@ export class FirDetailComponent implements OnInit {
       ) {
         return null
       }
-      if (e.operazione === 'SostaTecnica' && e.esito !== 'RIFIUTATA') {
+      if (e.operazione === 'SostaTecnica') {
         const hash = hashSosta(e.payload)
         if (hash === null || !firmate.has(hash)) return e
       }
@@ -4289,7 +4324,9 @@ export class FirDetailComponent implements OnInit {
    * accettato; INVIATA/INCERTA = esito ignoto; RIFIUTATA = chiuso (si guarda l'invio precedente).
    */
   private trasbordoInSospeso(): EventoFirRentri | null {
-    for (const e of this.eventi()) {
+    // Le righe di uno stesso invio portano lo stesso corpo.
+    const righe = this.senzaTentativiRifiutati('TrasbordoTotale', p => JSON.stringify(p ?? null))
+    for (const e of righe) {
       if (e.operazione === 'AcquisizioneFirmaTrasbordoTotale' && e.esito === 'ACCETTATA')
         return null
       if (
@@ -4298,7 +4335,7 @@ export class FirDetailComponent implements OnInit {
       ) {
         return null
       }
-      if (e.operazione === 'TrasbordoTotale' && e.esito !== 'RIFIUTATA') return e
+      if (e.operazione === 'TrasbordoTotale') return e
     }
     return null
   }
