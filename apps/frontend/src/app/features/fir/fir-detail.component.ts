@@ -4414,7 +4414,9 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun trasbordo totale. Puoi dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
+              esito.richiedeConferma === false
+                ? "L'ente ha rifiutato l’invio del trasbordo totale: puoi dichiararlo di nuovo."
+                : "L'ente non mostra nessun trasbordo totale. Puoi dichiararlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_TRASBORDO: {
             severity: 'warn',
@@ -4599,7 +4601,9 @@ export class FirDetailComponent implements OnInit {
           ASSENTE: {
             severity: 'warn',
             detail:
-              "L'ente non mostra nessun nuovo destinatario. Puoi indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
+              esito.richiedeConferma === false
+                ? "L'ente ha rifiutato l’invio del nuovo destinatario: puoi indicarlo di nuovo."
+                : "L'ente non mostra nessun nuovo destinatario. Puoi indicarlo di nuovo: se lo ripeti ti chiediamo conferma.",
           },
           ALTRO_DESTINATARIO: {
             severity: 'warn',

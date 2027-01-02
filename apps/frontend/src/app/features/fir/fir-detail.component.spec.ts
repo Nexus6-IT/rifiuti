@@ -4668,6 +4668,21 @@ describe('FirDetailComponent', () => {
         expect(el().querySelector(PULSANTE)).toBeFalsy()
       })
 
+      it('r6: ASSENTE senza richiesta di conferma dice che l’ente ha rifiutato', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'Reset')
+        rentriFirLifecycleService.verificaTrasbordoTotale.and.returnValue(
+          of({ operazione: 'TrasbordoTotale', esito: 'ASSENTE', richiedeConferma: false })
+        )
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.verificaTrasbordoTotale(firLegato)
+
+        const detail = (aggiungi.calls.mostRecent().args[0] as { detail: string }).detail
+        expect(detail).toContain('ha rifiutato l’invio')
+        expect(detail).not.toContain('conferma')
+      })
+
       const casiVerifica: [string, Record<string, unknown>, string, string][] = [
         [
           'PRESENTE',
@@ -4989,6 +5004,21 @@ describe('FirDetailComponent', () => {
       )
       fixture.detectChanges()
       expect(el().querySelector(BANNER_VERIFICA)).toBeTruthy()
+    })
+
+    it('r6: ASSENTE senza richiesta di conferma dice che l’ente ha rifiutato', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+        of({ operazione: 'NuovoDestinatario', esito: 'ASSENTE', richiedeConferma: false })
+      )
+      fixture.detectChanges()
+      const aggiungi = spyOn(messageService, 'add')
+
+      component.verificaNuovoDestinatario(firLegato)
+
+      const detail = (aggiungi.calls.mostRecent().args[0] as { detail: string }).detail
+      expect(detail).toContain('ha rifiutato l’invio')
+      expect(detail).not.toContain('conferma')
     })
 
     it('elenco: il destinatario di partenza resta e i successivi si mostrano in ordine, gli annullati come traccia', () => {

@@ -153,6 +153,8 @@ export interface EsitoVerificaTrasbordoTotale {
   esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_TRASBORDO' | 'NIENTE_DA_VERIFICARE'
   /** Solo con `PRESENTE`: `false` se la tratta locale non si e' potuta salvare. */
   trattaLocaleCreata?: boolean
+  /** Solo con `ASSENTE`: `false` se l'ente ha rifiutato l'invio e si puo' ripetere senza conferma. */
+  richiedeConferma?: boolean
 }
 
 /** Corpo di `POST /rentri/fir/:id/destinatario-successivo` (FIR in viaggio, P8): il nuovo destinatario dal registro. */
@@ -180,6 +182,8 @@ export interface EsitoVerificaNuovoDestinatario {
   esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_DESTINATARIO' | 'NIENTE_DA_VERIFICARE'
   /** Solo con `PRESENTE`: `false` se la copia locale non si e' potuta salvare. */
   destinatarioLocaleCreato?: boolean
+  /** Solo con `ASSENTE`: `false` se l'ente ha rifiutato l'invio e si puo' ripetere senza conferma. */
+  richiedeConferma?: boolean
 }
 
 /** Un destinatario successivo del FIR (il destinatario di partenza non e' qui). */
