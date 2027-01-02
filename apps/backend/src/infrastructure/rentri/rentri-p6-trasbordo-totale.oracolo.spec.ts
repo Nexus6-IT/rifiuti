@@ -734,6 +734,7 @@ describe('P6 — trasbordo totale contro la fake RENTRI (in-process)', () => {
           operazione: 'TrasbordoTotale',
           esito: 'PRESENTE',
           trattaLocaleCreata: true,
+          richiedeConferma: false,
         })
         await trasbordo.verifica({ firId: fir.id, tenantId, utenteId: 'u-1' })
 
