@@ -32,6 +32,9 @@ const COMUNI = [
   { code: '997001', name: 'Borgo Alfa', provinciaSigla: 'ZZ' },
   { code: '997002', name: 'Borgo Beta', provinciaSigla: 'ZZ' },
   { code: '997003', name: 'Borgo Gamma', provinciaSigla: 'ZZ' },
+  { code: '997004', name: 'Borgo Vecchio', provinciaSigla: 'ZZ', sostituitoDa: '997006' },
+  { code: '997005', name: 'Borgo Antico', provinciaSigla: 'ZZ', sostituitoDa: '997006' },
+  { code: '997006', name: 'Borgo Nuovo', provinciaSigla: 'ZZ' },
 ]
 
 describe('ZoneService — Postgres reale, ruolo wasteflow_app', () => {
@@ -151,6 +154,82 @@ describe('ZoneService — Postgres reale, ruolo wasteflow_app', () => {
     ).rejects.toBeInstanceOf(ComuneGiaInZonaError)
     // La modifica rifiutata non lascia tracce.
     expect((await zone.elenca(t))[1]).toEqual(sud)
+  })
+
+  it.each([
+    ['vecchio poi nuovo', '997004', '997006'],
+    ['nuovo poi vecchio', '997006', '997004'],
+    ['due vecchi dello stesso comune', '997004', '997005'],
+  ])('lo stesso comune non sta in due zone: %s', async (_caso, primo, secondo) => {
+    const t = await azienda()
+    await zone.crea(t, dati({ nome: 'Centro', codiciIstat: [primo] }))
+    await expect(zone.crea(t, dati({ nome: 'Sud', codiciIstat: [secondo] }))).rejects.toThrow(
+      /«Centro»/
+    )
+    const sud = await zone.crea(t, dati({ nome: 'Sud', codiciIstat: ['997002'] }))
+    await expect(
+      zone.aggiorna(t, sud.id, { ...dati({ nome: 'Sud', codiciIstat: [secondo] }), versione: 1 })
+    ).rejects.toBeInstanceOf(ComuneGiaInZonaError)
+  })
+
+  it('zone già salvate con il vecchio e con il nuovo codice si salvano ancora', async () => {
+    const t = await azienda()
+    const a = await zone.crea(t, dati({ nome: 'A', codiciIstat: ['997004'] }))
+    const b = await zone.crea(t, dati({ nome: 'B', codiciIstat: ['997002'] }))
+    // Come dati precedenti alla sostituzione: il nuovo codice è già nella seconda zona.
+    await owner.$executeRawUnsafe(
+      `UPDATE zone_giro_comuni SET codice_istat = '997006' WHERE zona_id = '${b.id}'`
+    )
+    await expect(
+      zone.aggiorna(t, a.id, { ...dati({ nome: 'A1', codiciIstat: ['997004'] }), versione: 1 })
+    ).resolves.toMatchObject({ comuni: [{ codiceIstat: '997004', nome: 'Borgo Vecchio' }] })
+    await expect(
+      zone.aggiorna(t, b.id, { ...dati({ nome: 'B1', codiciIstat: ['997006'] }), versione: 1 })
+    ).resolves.toMatchObject({ nome: 'B1' })
+  })
+
+  it('nella stessa zona vecchio e nuovo possono stare insieme', async () => {
+    const t = await azienda()
+    const z = await zone.crea(t, dati({ codiciIstat: ['997004'] }))
+    await expect(
+      zone.aggiorna(t, z.id, { ...dati({ codiciIstat: ['997004', '997006'] }), versione: 1 })
+    ).resolves.toMatchObject({ versione: 2 })
+  })
+
+  it('due salvataggi insieme, col codice vecchio e col nuovo: il secondo aspetta ed è rifiutato', async () => {
+    const t = await azienda()
+    const altra = await zone.crea(t, dati({ nome: 'Veloce', codiciIstat: [] }))
+    let lancio!: Promise<unknown>
+    let finito = false
+    // La prima transazione ha il lock dell'azienda e il codice nuovo non ancora confermato.
+    await owner.$transaction(
+      async tx => {
+        await tx.$executeRawUnsafe(
+          `SELECT pg_advisory_xact_lock(hashtextextended('zone_giro:${t}', 0))`
+        )
+        await tx.$executeRawUnsafe(
+          `INSERT INTO zone_giro_comuni (zona_id, tenant_id, codice_istat)
+           VALUES ('${altra.id}', '${t}', '997006')`
+        )
+        lancio = zone
+          .crea(t, dati({ nome: 'Lenta', codiciIstat: ['997004'] }))
+          .then(
+            () => null,
+            (e: unknown) => e
+          )
+          .finally(() => (finito = true))
+        for (let i = 0; i < 300 && !finito; i++) {
+          const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event = 'advisory'`
+          )
+          if (r.n > 0) return
+          await new Promise(res => setTimeout(res, 50))
+        }
+      },
+      { timeout: 30000, maxWait: 30000 }
+    )
+    expect(await lancio).toBeInstanceOf(ComuneGiaInZonaError)
   })
 
   it('nome già usato, senza distinguere le maiuscole', async () => {

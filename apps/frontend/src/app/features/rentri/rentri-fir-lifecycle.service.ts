@@ -119,6 +119,15 @@ export interface DatiSostaTecnica {
 /** Limite del contratto RENTRI per il luogo di stazionamento (caratteri). */
 export const LUOGO_SOSTA_RENTRI_MAX = 1000
 
+/** Esito di `POST /rentri/fir/:id/sosta-tecnica/verifica`: stessa forma della verifica del trasbordo totale. */
+export interface EsitoVerificaSostaTecnica {
+  operazione: 'SostaTecnica'
+  /** Oltre a questi, un valore `ALTRO…` dice che l'ente mostra solo soste diverse da quella inviata. */
+  esito: 'PRESENTE' | 'ASSENTE' | 'ALTRA_SOSTA' | 'NIENTE_DA_VERIFICARE'
+  /** Solo con `ASSENTE`: `false` se l'ente ha rifiutato l'invio e si puo' ripetere senza conferma. */
+  richiedeConferma?: boolean
+}
+
 /** Corpo di `POST /rentri/fir/:id/trasbordo-totale` (FIR in viaggio, P6): inizio in UTC (`Z`). */
 export interface DatiTrasbordoTotale {
   /** Il NUOVO trasportatore, dall'anagrafica dell'azienda. */
@@ -153,6 +162,8 @@ export interface EsitoVerificaTrasbordoTotale {
   esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_TRASBORDO' | 'NIENTE_DA_VERIFICARE'
   /** Solo con `PRESENTE`: `false` se la tratta locale non si e' potuta salvare. */
   trattaLocaleCreata?: boolean
+  /** Solo con `ASSENTE`: `false` se l'ente ha rifiutato l'invio e si puo' ripetere senza conferma. */
+  richiedeConferma?: boolean
 }
 
 /** Corpo di `POST /rentri/fir/:id/destinatario-successivo` (FIR in viaggio, P8): il nuovo destinatario dal registro. */
@@ -180,6 +191,8 @@ export interface EsitoVerificaNuovoDestinatario {
   esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_DESTINATARIO' | 'NIENTE_DA_VERIFICARE'
   /** Solo con `PRESENTE`: `false` se la copia locale non si e' potuta salvare. */
   destinatarioLocaleCreato?: boolean
+  /** Solo con `ASSENTE`: `false` se l'ente ha rifiutato l'invio e si puo' ripetere senza conferma. */
+  richiedeConferma?: boolean
 }
 
 /** Un destinatario successivo del FIR (il destinatario di partenza non e' qui). */
@@ -507,6 +520,17 @@ export class RentriFirLifecycleService {
    */
   dichiaraSostaTecnica(firId: string, dati: DatiSostaTecnica): Observable<EsitoSostaTecnica> {
     return this.http.post<EsitoSostaTecnica>(`${this.API_URL}/${firId}/sosta-tecnica`, dati)
+  }
+
+  /** «Verifica con l'ente»: chiude un invio di sosta rimasto senza esito. Nessun nuovo invio, nessuna firma. */
+  verificaSostaTecnica(
+    firId: string,
+    payload: { correlationId?: string } = {}
+  ): Observable<EsitoVerificaSostaTecnica> {
+    return this.http.post<EsitoVerificaSostaTecnica>(
+      `${this.API_URL}/${firId}/sosta-tecnica/verifica`,
+      payload
+    )
   }
 
   /** «Firma la sosta tecnica»: ripresa della firma di una sosta gia' registrata presso l'ente. */

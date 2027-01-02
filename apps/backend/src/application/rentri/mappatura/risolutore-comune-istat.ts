@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { RisolutoreComune } from './mappa-parti'
+import { codiceAttuale, PRIMA_GLI_ATTUALI } from '../../reference-data/comune-attuale'
 
 /**
  * Traduce (nome comune + sigla provincia) nel `comune_id` che RENTRI si
@@ -40,9 +41,10 @@ export class RisolutoreComuneIstat implements RisolutoreComune {
         name: { equals: nome, mode: 'insensitive' },
         provinciaSigla: sigla,
       },
-      select: { code: true },
+      orderBy: PRIMA_GLI_ATTUALI,
+      select: { code: true, sostituitoDa: true },
     })
 
-    return comune?.code ?? null
+    return comune ? codiceAttuale(comune) : null
   }
 }

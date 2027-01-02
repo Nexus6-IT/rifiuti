@@ -296,6 +296,23 @@ describe('Preparatore O.R.R. Campania — Postgres reale, ruolo wasteflow_app', 
     expect(man.testo).toContain('MOLTIPLICATORE_QUANTITA_ORR')
   })
 
+  it('un comune con un codice superato dallo stesso nome non è ambiguo: vale il successore', async () => {
+    const VECCHIO = '997290'
+    const dati = { name: 'Napoli', provinciaSigla: 'NA', sostituitoDa: COMUNE_ISTAT }
+    await owner.istatComune.upsert({
+      where: { code: VECCHIO },
+      create: { code: VECCHIO, ...dati },
+      update: dati,
+    })
+    try {
+      const s = await nuovoScenario('O7')
+      const a = await nel(s.az, () => servizio.anteprima(s.az.tenantId, richiesta(s.az, 'STO')))
+      expect(a.avvisi.filter(x => x.bloccante)).toEqual([])
+    } finally {
+      await owner.istatComune.delete({ where: { code: VECCHIO } })
+    }
+  })
+
   it('stesso movimento trasportato da noi: file T con e13 derivato da R13', async () => {
     const s = await nuovoScenario('O2', { trasportatoreSiamoNoi: true })
     const g = await nel(s.az, () =>

@@ -105,4 +105,73 @@ describe('tracciato-comune', () => {
       expect(c.risolvi({ comune: 'x', provincia: 'x', codiceIstatForzato: '999001' })).toBeNull()
     })
   })
+
+  describe('CatalogoIstat con comuni sostituiti', () => {
+    const catalogo = [
+      {
+        code: '041033',
+        name: 'Montecopiolo',
+        provinciaSigla: 'PU',
+        cap: '61014',
+        sostituitoDa: '099030',
+      },
+      {
+        code: '099030',
+        name: 'Montecopiolo',
+        provinciaSigla: 'RN',
+        cap: '47868',
+        sostituitoDa: null,
+      },
+      { code: '024128', name: 'Sovizzo', provinciaSigla: 'VI', cap: '36049', sostituitoDa: null },
+      {
+        code: '024103',
+        name: 'Sovizzo',
+        provinciaSigla: 'VI',
+        cap: '36050',
+        sostituitoDa: '024128',
+      },
+    ]
+    type Filtro = { provinciaSigla?: { in: string[] }; code?: { in: string[] } }
+    const db = {
+      istatComune: {
+        findMany: jest.fn(async ({ where }: { where: { OR: Filtro[] } }) =>
+          catalogo.filter(c =>
+            where.OR.some(
+              f => f.provinciaSigla?.in.includes(c.provinciaSigla) || f.code?.in.includes(c.code)
+            )
+          )
+        ),
+      },
+      istatProvincia: {
+        findMany: jest.fn().mockResolvedValue([
+          { sigla: 'PU', code: '041', regione: 'Marche' },
+          { sigla: 'RN', code: '099', regione: 'Emilia-Romagna' },
+          { sigla: 'VI', code: '024', regione: 'Veneto' },
+        ]),
+      },
+    } as unknown as DbIstat
+
+    it('dà il codice del successore con la sua regione, e il successore è nel catalogo', async () => {
+      const c = await CatalogoIstat.carica(db, [{ comune: 'Montecopiolo', provincia: 'PU' }])
+      expect(c.risolvi({ comune: 'Montecopiolo', provincia: 'PU' })).toEqual({
+        istat6: '099030',
+        regioneCodice: '08',
+        regioneLettera: expect.any(String),
+        sigla: 'RN',
+      })
+      expect(c.comune('099030')?.cap).toBe('47868')
+    })
+
+    it('a parità di nome e provincia vale la riga attuale', async () => {
+      const c = await CatalogoIstat.carica(db, [{ comune: 'Sovizzo', provincia: 'VI' }])
+      expect(c.risolvi({ comune: 'Sovizzo', provincia: 'VI' })?.istat6).toBe('024128')
+    })
+
+    it('il codice forzato a mano resta com’è', async () => {
+      const c = await CatalogoIstat.carica(db, [], ['041033'])
+      expect(
+        c.risolvi({ comune: 'x', provincia: 'x', codiceIstatForzato: '041033' })
+      ).toMatchObject({ istat6: '041033', regioneCodice: '11' })
+    })
+  })
 })

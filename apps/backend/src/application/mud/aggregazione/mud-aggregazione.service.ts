@@ -598,8 +598,18 @@ export class MudAggregazioneService {
     }
 
     // D6: province diverse (le dichiarazioni sono già in ordine di codice)
-    const voci = provinceDiverse(perProvincia)
-    if (voci.length > 0) controlli.push(controlliMud.unitaLocaliProvinceDiverse(voci))
+    if (provinceDiverse(perProvincia).length > 0) {
+      // L'etichetta e' la sigla del codice: quella scritta sulla sede puo' essere superata.
+      const etichettate = await Promise.all(
+        perProvincia.map(async d => {
+          const comune = d.comuneCode
+            ? await this.referenceData.findComuneByCode(d.comuneCode)
+            : null
+          return { ...d, sigla: comune?.provinciaSigla ?? d.sigla }
+        })
+      )
+      controlli.push(controlliMud.unitaLocaliProvinceDiverse(provinceDiverse(etichettate)))
+    }
 
     // D7: AU alla principale (o alla prima per codice), AR e INT nel primo pacchetto
     if (dichiarazioni.length > 0) {

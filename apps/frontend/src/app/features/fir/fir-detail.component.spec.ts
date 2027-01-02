@@ -127,6 +127,7 @@ describe('FirDetailComponent', () => {
       'dichiaraTrasbordoTotale',
       'firmaTrasbordoTotale',
       'verificaTrasbordoTotale',
+      'verificaSostaTecnica',
       'dichiaraTrasbordoParziale',
       'riprendiTrasbordoParziale',
       'firmaTrasbordoParziale',
@@ -3804,6 +3805,60 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('Annotazione')).toBe('Annotazione aggiunta')
       expect(component.etichettaEvento('AcquisizioneFirmaAnnotazione')).toBe('Annotazione firmata')
     })
+    describe('invio rifiutato e firma (r6)', () => {
+      const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+      const riga = (
+        id: string,
+        esito: EventoFirRentri['esito'],
+        dato = 'Nota prima',
+        dettaglioEnte: string | null = null
+      ): EventoFirRentri => ({ ...eventoAnnotazione(dato), id, esito, dettaglioEnte })
+      const daFirmare = (...eventi: EventoFirRentri[]): string | null => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+        fixture.detectChanges()
+        return component['annotazioneDaFirmare']()
+      }
+
+      it('rifiuto semplice: nulla in sospeso', () => {
+        expect(daFirmare(riga('ev-2', 'RIFIUTATA'), riga('ev-1', 'INVIATA'))).toBeNull()
+      })
+
+      it('riconciliato come rifiutato dopo un esito incerto: nulla in sospeso', () => {
+        const righe = [riga('ev-3', 'RIFIUTATA'), riga('ev-2', 'INCERTA'), riga('ev-1', 'INVIATA')]
+        expect(daFirmare(...righe)).toBeNull()
+      })
+
+      it('reinvio confermato e poi rifiutato: resta il tentativo precedente', () => {
+        const testo = daFirmare(
+          riga('ev-c', 'RIFIUTATA', 'Nota seconda', traccia),
+          riga('ev-b', 'INVIATA', 'Nota seconda', traccia),
+          riga('ev-a', 'INCERTA')
+        )
+        expect(testo).toContain('Nota prima')
+      })
+
+      it('reinvio degli stessi dati confermato e poi rifiutato: il precedente resta aperto', () => {
+        const testo = daFirmare(
+          riga('ev-c', 'RIFIUTATA', 'Nota prima', traccia),
+          riga('ev-b', 'INVIATA', 'Nota prima', traccia),
+          riga('ev-a', 'INCERTA'),
+          riga('ev-0', 'INVIATA')
+        )
+        expect(testo).toContain('Nota prima')
+      })
+
+      it('invio accettato ancora da firmare: resta firmabile', () => {
+        const testo = daFirmare(
+          riga('ev-4', 'RIFIUTATA', 'Nota seconda'),
+          riga('ev-3', 'INVIATA', 'Nota seconda'),
+          riga('ev-2', 'ACCETTATA'),
+          riga('ev-1', 'INVIATA')
+        )
+        expect(testo).toContain('Nota prima')
+      })
+    })
   })
 
   describe('Sosta tecnica (FIR in viaggio P5)', () => {
@@ -4187,6 +4242,171 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('AcquisizioneFirmaSostaTecnica')).toBe(
         'Sosta tecnica firmata'
       )
+    })
+    describe('«Verifica con l ente» della sosta (r6)', () => {
+      const VERIFICA = '[data-testid="fir-detail-sosta-tecnica-verifica"]'
+      const PULSANTE = '[data-testid="fir-detail-sosta-tecnica-verifica-btn"]'
+      const riga = (
+        id: string,
+        esito: EventoFirRentri['esito'],
+        dettaglioEnte: string | null = null
+      ): EventoFirRentri => ({ ...eventoSosta(), id, esito, dettaglioEnte })
+
+      function apri(eventi: EventoFirRentri[], role = 'OPERATOR'): void {
+        preparaFirLegato(role, firLegato, 'Reset')
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+        fixture.detectChanges()
+      }
+
+      for (const esito of ['INCERTA', 'INVIATA'] as const) {
+        it(`ultimo invio ${esito}: compare il pulsante`, () => {
+          apri([riga('ev-1', esito)])
+          expect(el().querySelector(PULSANTE)).toBeTruthy()
+          expect(el().querySelector(VERIFICA)?.textContent).toContain('non la reinvia da solo')
+        })
+      }
+
+      const nascosto: [string, EventoFirRentri[], string?][] = [
+        ['invio accettato', [riga('ev-2', 'ACCETTATA'), riga('ev-1', 'INVIATA')]],
+        ['invio rifiutato', [riga('ev-2', 'RIFIUTATA'), riga('ev-1', 'INVIATA')]],
+        ['sosta poi firmata', [firmaDi(HASH), riga('ev-1', 'INCERTA')]],
+        ['utente VIEWER', [riga('ev-1', 'INCERTA')], 'VIEWER'],
+      ]
+      for (const [nome, eventi, role] of nascosto) {
+        it(`nessun pulsante: ${nome}`, () => {
+          apri(eventi, role)
+          expect(el().querySelector(PULSANTE)).toBeFalsy()
+        })
+      }
+
+      it('reinvio confermato e poi rifiutato: il tentativo precedente è ancora aperto', () => {
+        const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+        apri([
+          riga('ev-c', 'RIFIUTATA', `${traccia}rifiutato`),
+          riga('ev-b', 'INVIATA', `${traccia}in invio all'ente`),
+          riga('ev-a', 'INCERTA'),
+        ])
+        expect(el().querySelector(PULSANTE)).toBeTruthy()
+      })
+
+      it('il click chiama solo la verifica, mostra l esito e ricarica gli eventi', () => {
+        apri([riga('ev-1', 'INCERTA')])
+        rentriFirLifecycleService.verificaSostaTecnica.and.returnValue(
+          of({ operazione: 'SostaTecnica', esito: 'PRESENTE' })
+        )
+        const aggiungi = spyOn(messageService, 'add')
+        rentriFirLifecycleService.eventi.calls.reset()
+        ;(el().querySelector(PULSANTE) as HTMLElement).querySelector('button')?.click()
+
+        expect(rentriFirLifecycleService.verificaSostaTecnica).toHaveBeenCalledOnceWith('fir-1')
+        expect(rentriFirLifecycleService.dichiaraSostaTecnica).not.toHaveBeenCalled()
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({ severity: 'success', summary: 'Verifica con l’ente' })
+        )
+        expect(rentriFirLifecycleService.eventi).toHaveBeenCalled()
+      })
+
+      const casi: [string, Record<string, unknown>, string, string][] = [
+        ['ASSENTE senza campo', { esito: 'ASSENTE' }, 'warn', 'se lo ripeti ti chiediamo conferma'],
+        [
+          'ASSENTE con conferma',
+          { esito: 'ASSENTE', richiedeConferma: true },
+          'warn',
+          'se lo ripeti ti chiediamo conferma',
+        ],
+        [
+          'ASSENTE rifiutato',
+          { esito: 'ASSENTE', richiedeConferma: false },
+          'warn',
+          'ha rifiutato l’invio',
+        ],
+        ['altra sosta', { esito: 'ALTRA_SOSTA' }, 'warn', 'non mostra la sosta inviata'],
+        ['niente', { esito: 'NIENTE_DA_VERIFICARE' }, 'info', 'nessun invio'],
+      ]
+      for (const [nome, risposta, severity, testo] of casi) {
+        it(`esito ${nome}`, () => {
+          apri([riga('ev-1', 'INCERTA')])
+          rentriFirLifecycleService.verificaSostaTecnica.and.returnValue(
+            of({ operazione: 'SostaTecnica', ...risposta } as any)
+          )
+          const aggiungi = spyOn(messageService, 'add')
+
+          component.verificaSostaTecnica(firLegato)
+
+          expect(aggiungi).toHaveBeenCalledWith(
+            jasmine.objectContaining({ severity, detail: jasmine.stringContaining(testo) })
+          )
+        })
+      }
+
+      it('errore della verifica: messaggio del server e pulsante di nuovo disponibile', () => {
+        apri([riga('ev-1', 'INCERTA')])
+        rentriFirLifecycleService.verificaSostaTecnica.and.returnValue(
+          throwError(() => ({ status: 409, error: { message: 'Ancora in elaborazione.' } }))
+        )
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.verificaSostaTecnica(firLegato)
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({ severity: 'warn', detail: 'Ancora in elaborazione.' })
+        )
+        expect(component['verificaSostaInCorso']()).toBeFalse()
+      })
+    })
+    describe('invio rifiutato e firma (r6)', () => {
+      const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+      const riga = (
+        id: string,
+        esito: EventoFirRentri['esito'],
+        dato = 'Piazzale B2',
+        dettaglioEnte: string | null = null
+      ): EventoFirRentri => ({ ...eventoSosta(dato), id, esito, dettaglioEnte })
+      const daFirmare = (...eventi: EventoFirRentri[]): string | null => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+        fixture.detectChanges()
+        return component['sostaDaFirmare']()
+      }
+
+      it('rifiuto semplice: nulla in sospeso', () => {
+        expect(daFirmare(riga('ev-2', 'RIFIUTATA'), riga('ev-1', 'INVIATA'))).toBeNull()
+      })
+
+      it('riconciliato come rifiutato dopo un esito incerto: nulla in sospeso', () => {
+        const righe = [riga('ev-3', 'RIFIUTATA'), riga('ev-2', 'INCERTA'), riga('ev-1', 'INVIATA')]
+        expect(daFirmare(...righe)).toBeNull()
+      })
+
+      it('reinvio confermato e poi rifiutato: resta il tentativo precedente', () => {
+        const testo = daFirmare(
+          riga('ev-c', 'RIFIUTATA', 'Area C3', traccia),
+          riga('ev-b', 'INVIATA', 'Area C3', traccia),
+          riga('ev-a', 'INCERTA')
+        )
+        expect(testo).toContain('Piazzale B2')
+      })
+
+      it('reinvio degli stessi dati confermato e poi rifiutato: il precedente resta aperto', () => {
+        const testo = daFirmare(
+          riga('ev-c', 'RIFIUTATA', 'Piazzale B2', traccia),
+          riga('ev-b', 'INVIATA', 'Piazzale B2', traccia),
+          riga('ev-a', 'INCERTA'),
+          riga('ev-0', 'INVIATA')
+        )
+        expect(testo).toContain('Piazzale B2')
+      })
+
+      it('invio accettato ancora da firmare: resta firmabile', () => {
+        const testo = daFirmare(
+          riga('ev-4', 'RIFIUTATA', 'Area C3'),
+          riga('ev-3', 'INVIATA', 'Area C3'),
+          riga('ev-2', 'ACCETTATA'),
+          riga('ev-1', 'INVIATA')
+        )
+        expect(testo).toContain('Piazzale B2')
+      })
     })
   })
 
@@ -4654,6 +4874,35 @@ describe('FirDetailComponent', () => {
         expect(firService.getFIRById).toHaveBeenCalledTimes(2)
       })
 
+      it('r6: invio rifiutato dall’ente (INVIATA poi RIFIUTATA): nessun pulsante', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'Reset')
+        rentriFirLifecycleService.eventi.and.returnValue(
+          of({
+            eventi: [
+              { ...eventoTrasbordo('INCERTA'), id: 'ev-no', esito: 'RIFIUTATA' },
+              eventoTrasbordo('INVIATA'),
+            ],
+          })
+        )
+        fixture.detectChanges()
+        expect(el().querySelector(PULSANTE)).toBeFalsy()
+      })
+
+      it('r6: ASSENTE senza richiesta di conferma dice che l’ente ha rifiutato', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'Reset')
+        rentriFirLifecycleService.verificaTrasbordoTotale.and.returnValue(
+          of({ operazione: 'TrasbordoTotale', esito: 'ASSENTE', richiedeConferma: false })
+        )
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.verificaTrasbordoTotale(firLegato)
+
+        const detail = (aggiungi.calls.mostRecent().args[0] as { detail: string }).detail
+        expect(detail).toContain('ha rifiutato l’invio')
+        expect(detail).not.toContain('conferma')
+      })
+
       const casiVerifica: [string, Record<string, unknown>, string, string][] = [
         [
           'PRESENTE',
@@ -4726,6 +4975,56 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoTotale')).toBe(
         'Trasbordo totale firmato'
       )
+    })
+    describe('invio rifiutato e firma (r6)', () => {
+      const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+      const riga = (
+        id: string,
+        esito: EventoFirRentri['esito'],
+        nome = 'Trasporti Verdi Srl',
+        dettaglioEnte: string | null = null
+      ): EventoFirRentri => {
+        const base = eventoTrasbordo(esito)
+        const payload = base.payload as Record<string, unknown>
+        return {
+          ...base,
+          id,
+          dettaglioEnte,
+          payload: { ...payload, trasportatore: { denominazione: nome, codice_fiscale: nome } },
+        }
+      }
+      const apri = (...eventi: EventoFirRentri[]): void => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoTotale')
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+        fixture.detectChanges()
+      }
+
+      it('nostro invio rifiutato, poi il trasbordo di un altro verso di noi: «Firma» visibile', () => {
+        apri(riga('ev-2', 'RIFIUTATA'), riga('ev-1', 'INVIATA'))
+        expect(el().querySelector(FIRMA)).toBeTruthy()
+        expect(el().querySelector(BANNER_ATTESA)).toBeFalsy()
+      })
+
+      it('reinvio confermato e poi rifiutato: resta in attesa il tentativo precedente', () => {
+        apri(
+          riga('ev-c', 'RIFIUTATA', 'Seconda Srl', traccia),
+          riga('ev-b', 'INVIATA', 'Seconda Srl', traccia),
+          riga('ev-a', 'INCERTA', 'Prima Srl')
+        )
+        expect(el().querySelector(FIRMA)).toBeFalsy()
+        expect(el().querySelector(BANNER_ATTESA)?.textContent).toContain('Prima Srl')
+      })
+
+      it('invio accettato ancora da firmare: resta in attesa del nuovo trasportatore', () => {
+        apri(
+          riga('ev-4', 'RIFIUTATA', 'Seconda Srl'),
+          riga('ev-3', 'INVIATA', 'Seconda Srl'),
+          riga('ev-2', 'ACCETTATA', 'Prima Srl'),
+          riga('ev-1', 'INVIATA', 'Prima Srl')
+        )
+        expect(el().querySelector(FIRMA)).toBeFalsy()
+        expect(el().querySelector(BANNER_ATTESA)?.textContent).toContain('Prima Srl')
+      })
     })
   })
   describe('Nuovo destinatario (FIR in viaggio P8)', () => {
@@ -4959,6 +5258,37 @@ describe('FirDetailComponent', () => {
       )
       fixture.detectChanges()
       expect(el().querySelector(BANNER_VERIFICA)).toBeFalsy()
+    })
+
+    it('r6: reinvio confermato e poi rifiutato, «Verifica con l’ente» resta', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({
+          eventi: [
+            { ...eventoDestinatario('RIFIUTATA'), id: 'ev-c', dettaglioEnte: `${traccia}no` },
+            { ...eventoDestinatario('INVIATA'), id: 'ev-b', dettaglioEnte: `${traccia}invio` },
+            { ...eventoDestinatario('INCERTA'), id: 'ev-a' },
+          ],
+        })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeTruthy()
+    })
+
+    it('r6: ASSENTE senza richiesta di conferma dice che l’ente ha rifiutato', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+        of({ operazione: 'NuovoDestinatario', esito: 'ASSENTE', richiedeConferma: false })
+      )
+      fixture.detectChanges()
+      const aggiungi = spyOn(messageService, 'add')
+
+      component.verificaNuovoDestinatario(firLegato)
+
+      const detail = (aggiungi.calls.mostRecent().args[0] as { detail: string }).detail
+      expect(detail).toContain('ha rifiutato l’invio')
+      expect(detail).not.toContain('conferma')
     })
 
     it('elenco: il destinatario di partenza resta e i successivi si mostrano in ordine, gli annullati come traccia', () => {

@@ -26,6 +26,7 @@ import {
   type RitiroInAnteprima,
   type RitiroTerzoVista,
 } from './pianificazione.tipi'
+import { codiceAttuale } from '../../reference-data/comune-attuale'
 
 type Tx = Prisma.TransactionClient
 
@@ -234,10 +235,14 @@ export class CaricaInputRepository {
     })
   }
 
-  /** Zone dell'azienda per comune scritto come sulla sede (nome normalizzato e provincia). */
+  /**
+   * Zone dell'azienda per comune scritto come sulla sede (nome normalizzato e provincia). Una zona con il
+   * codice vecchio prende le sedi sul nuovo e viceversa; il codice proprio di una riga vince.
+   */
   private async zonePerComune(tx: Tx, tenantId: string): Promise<Map<string, Zona>> {
     const righe = await tx.zonaGiroComune.findMany({
       where: { tenantId },
+      orderBy: { codiceIstat: 'asc' },
       select: { codiceIstat: true, zona: { select: { id: true, giorniSettimana: true } } },
     })
     const zone = new Map(
@@ -247,17 +252,37 @@ export class CaricaInputRepository {
       ])
     )
     // Catalogo ISTAT globale: nessuna relazione, si legge a parte.
-    const comuni = await tx.istatComune.findMany({
+    const select = { code: true, name: true, provinciaSigla: true, sostituitoDa: true }
+    const inZona = await tx.istatComune.findMany({
       where: { code: { in: [...zone.keys()] } },
       orderBy: { code: 'asc' },
-      select: { code: true, name: true, provinciaSigla: true },
+      select,
     })
-    return new Map(
-      comuni.flatMap(c => {
-        const zona = zone.get(c.code)
-        return zona ? [[chiaveComune(c.name, c.provinciaSigla), zona] as const] : []
-      })
-    )
+    const perAttuale = new Map<string, Zona>()
+    for (const c of inZona) {
+      const attuale = codiceAttuale(c)
+      const zona = zone.get(attuale) ?? perAttuale.get(attuale) ?? zone.get(c.code)
+      if (zona) perAttuale.set(attuale, zona)
+    }
+    const attuali = [...perAttuale.keys()]
+    const comuni = await tx.istatComune.findMany({
+      where: { OR: [{ code: { in: attuali } }, { sostituitoDa: { in: attuali } }] },
+      orderBy: { code: 'asc' },
+      select,
+    })
+    const chiave = (c: (typeof comuni)[number]) => chiaveComune(c.name, c.provinciaSigla)
+    const risultato = new Map<string, Zona>()
+    for (const c of comuni) {
+      const zona = perAttuale.get(codiceAttuale(c))
+      if (zona) risultato.set(chiave(c), zona)
+    }
+    // Le righe nominate in una zona restano nella loro; a parità di nome vince quella attuale.
+    const dirette = [...inZona].sort((a, b) => Number(!a.sostituitoDa) - Number(!b.sostituitoDa))
+    for (const c of dirette) {
+      const zona = zone.get(c.code)
+      if (zona) risultato.set(chiave(c), zona)
+    }
+    return risultato
   }
 }
 

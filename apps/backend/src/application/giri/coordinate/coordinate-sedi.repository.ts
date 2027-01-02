@@ -156,9 +156,12 @@ export class CoordinateSediRepository {
     const nome = normalizzaComune(comune)
     const dellaProvincia = await tx.istatComune.findMany({
       where: { provinciaSigla: provincia.trim().toUpperCase() },
-      select: { code: true, name: true },
+      select: { code: true, name: true, sostituitoDa: true },
     })
-    const codici = dellaProvincia.filter(c => normalizzaComune(c.name) === nome).map(c => c.code)
+    const omonimi = dellaProvincia.filter(c => normalizzaComune(c.name) === nome)
+    // Con la riga attuale, quelle superate non contano: il loro centro puo' essere un altro.
+    const attuali = omonimi.filter(c => !c.sostituitoDa)
+    const codici = (attuali.length > 0 ? attuali : omonimi).map(c => c.code)
     if (codici.length === 0) return null
     const centro = await tx.coordinateComune.findFirst({
       where: { codiceIstat: { in: codici } },

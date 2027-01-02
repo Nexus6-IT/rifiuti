@@ -12,12 +12,22 @@ const prismaFinto = {
     findMany: jest.fn().mockResolvedValue([
       { code: '016024', name: 'Bergamo', provinciaSigla: 'BG', cap: '24100' },
       { code: '015146', name: 'Milano', provinciaSigla: 'MI', cap: '20100' },
+      {
+        code: '041033',
+        name: 'Montecopiolo',
+        provinciaSigla: 'PU',
+        cap: '61014',
+        sostituitoDa: '099030',
+      },
+      { code: '099030', name: 'Montecopiolo', provinciaSigla: 'RN', cap: '47868' },
     ]),
   },
   istatProvincia: {
     findMany: jest.fn().mockResolvedValue([
       { sigla: 'BG', code: '016', regione: 'Lombardia' },
       { sigla: 'MI', code: '015', regione: 'Lombardia' },
+      { sigla: 'PU', code: '041', regione: 'Marche' },
+      { sigla: 'RN', code: '099', regione: 'Emilia-Romagna' },
     ]),
   },
 } as unknown as PrismaService
@@ -412,4 +422,22 @@ describe('PreparatoreConou', () => {
       JSON.stringify(await preparatore.prepara(c))
     )
   })
+
+  it.each([
+    ['sede su un comune passato di provincia', 'Montecopiolo', 'PU', null, 'RN', '008099030'],
+    ['sede normale', 'Bergamo', 'BG', null, 'BG', '003016024'],
+    ['codice forzato a mano', 'Montecopiolo', 'PU', '041033', 'PU', '011041033'],
+  ])(
+    'sigla, codice e regione coerenti: %s',
+    async (_caso, comune, provincia, codiceIstatComune, sigla, istat) => {
+      const s = sede({ comune, provincia, anagrafica: anagrafica({ codiceIstatComune }) })
+      const p = await preparatore.prepara(
+        ctx([movimento()], {
+          config: { predefinitiPerCer: { '130205': { prodotto: 'A', percentualeOlio: 80 } } },
+          sedi: [s],
+        })
+      )
+      expect(p.dati.righe[0]).toMatchObject({ provincia: sigla, istat, comune })
+    }
+  )
 })

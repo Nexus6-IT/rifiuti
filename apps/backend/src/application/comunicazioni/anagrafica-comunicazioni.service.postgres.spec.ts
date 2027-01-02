@@ -38,6 +38,8 @@ const COMUNI_DI_PROVA = [
   { code: '990001', name: 'Testopoli', provinciaSigla: 'ZZ' },
   { code: '990002', name: 'Doppione', provinciaSigla: 'ZZ' },
   { code: '990003', name: 'Doppione', provinciaSigla: 'ZZ' },
+  { code: '990004', name: 'Fusopoli', provinciaSigla: 'ZZ', sostituitoDa: '990005' },
+  { code: '990005', name: 'Fusopoli', provinciaSigla: 'ZZ' },
 ]
 
 describe('Anagrafica comunicazioni sede — Postgres reale, ruolo wasteflow_app', () => {
@@ -194,6 +196,23 @@ describe('Anagrafica comunicazioni sede — Postgres reale, ruolo wasteflow_app'
     )
     expect(await nel(az, () => servizio.risolviIstat(az.tenantId, ambigua.sedeId))).toEqual({
       codice: '990003',
+      origine: 'FORZATO',
+    })
+  })
+
+  it('risolviIstat: comune sostituito → codice del successore; la forzatura resta com’è', async () => {
+    const az = await nuovaAzienda('A5')
+    const { sedeId } = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', {
+      comune: 'Fusopoli',
+      provincia: 'ZZ',
+    })
+    expect(await nel(az, () => servizio.risolviIstat(az.tenantId, sedeId))).toEqual({
+      codice: '990005',
+      origine: 'DA_NOME',
+    })
+    await nel(az, () => servizio.imposta(az.tenantId, sedeId, { codiceIstatComune: '990004' }))
+    expect(await nel(az, () => servizio.risolviIstat(az.tenantId, sedeId))).toEqual({
+      codice: '990004',
       origine: 'FORZATO',
     })
   })

@@ -19,7 +19,7 @@ import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import type { ServizioRentri } from '../../domain/rentri/continuita/codici'
 import type { StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
-import { segnaRichiestaNonPartita } from './esito-incerto.error'
+import { codiceConnessioneMaiRiuscita, segnaRichiestaNonPartita } from './esito-incerto.error'
 
 /**
  * Errori sollevati dalla chiamata `httpService.post` stessa (richiesta
@@ -1812,6 +1812,12 @@ export class RENTRIApiClient {
             typeof error === 'object' &&
             erroriChiamataHttp.has(error)
           ) {
+            // Solo al primo tentativo: dopo una risposta dell'ente si resta prudenti. Il messaggio originale
+            // porta l'indirizzo dell'ente e non deve arrivare a utenti e storico.
+            const codice = tentativo === 1 ? codiceConnessioneMaiRiuscita(error) : null
+            if (codice) {
+              throw segnaRichiestaNonPartita(new Error(`collegamento non riuscito, ${codice}`))
+            }
             throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA', undefined, opzioni.oggetto)
           }
           // Nessuna risposta HTTP riconoscibile (es. timeout, errore di rete):

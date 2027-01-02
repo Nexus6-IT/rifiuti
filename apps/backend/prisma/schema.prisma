@@ -1356,6 +1356,8 @@ model IstatComune {
   provinciaSigla  String   @map("provincia_sigla") @db.VarChar(2)
   codiceCatastale String?  @map("codice_catastale") @db.VarChar(4)
   cap             String?  @db.VarChar(5)
+  /// Codice del comune che lo sostituisce; NULL = comune attuale.
+  sostituitoDa    String?  @map("sostituito_da") @db.VarChar(6)
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@index([name])

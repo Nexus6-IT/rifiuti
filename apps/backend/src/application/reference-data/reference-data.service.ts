@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
+import { codiceAttuale, PRIMA_GLI_ATTUALI } from './comune-attuale'
 
 /**
  * Servizio di lookup sui dati di riferimento condivisi (ATECO, ISTAT
@@ -69,20 +70,24 @@ export class ReferenceDataService {
 
   /**
    * Risolve un comune per nome (case-insensitive), opzionalmente entro una
-   * provincia. Ritorna il primo match o null. Usato dal MUD per il codice ISTAT.
+   * provincia. Vale la riga attuale, se c'è; `code` è sempre quello da usare oggi (il successore di un
+   * comune superato). Null se non trovato. Usato dal MUD per il codice ISTAT.
    */
   async findComuneByName(name: string, provinciaSigla?: string) {
-    return this.prisma.istatComune.findFirst({
+    const comune = await this.prisma.istatComune.findFirst({
       where: {
         name: { equals: name.trim(), mode: 'insensitive' },
         ...(provinciaSigla ? { provinciaSigla: provinciaSigla.toUpperCase() } : {}),
       },
+      orderBy: PRIMA_GLI_ATTUALI,
     })
+    return comune && { ...comune, code: codiceAttuale(comune) }
   }
 
+  /** Per la scelta: solo i comuni attuali. */
   searchComuni(query: string, limit = 20) {
     return this.prisma.istatComune.findMany({
-      where: { name: { contains: query, mode: 'insensitive' } },
+      where: { name: { contains: query, mode: 'insensitive' }, sostituitoDa: null },
       take: limit,
       orderBy: { name: 'asc' },
     })

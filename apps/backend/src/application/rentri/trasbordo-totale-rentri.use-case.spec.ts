@@ -712,6 +712,7 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       )
       await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
         esito: 'ASSENTE',
+        richiedeConferma: true,
       })
       await domanda(a)
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
@@ -833,6 +834,7 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toEqual({
         operazione: 'TrasbordoTotale',
         esito: 'ASSENTE',
+        richiedeConferma: true,
       })
       await domanda(a)
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
@@ -925,6 +927,7 @@ describe('TrasbordoTotaleRentriUseCase', () => {
         operazione: 'TrasbordoTotale',
         esito: 'PRESENTE',
         trattaLocaleCreata: true,
+        richiedeConferma: false,
       })
       expect(await esitiTrasbordo(a)).toEqual(['INCERTA', 'ACCETTATA'])
       expect(a.datiViaggio.righe.get(FIR_ID)?.tratteAggiuntive).toHaveLength(1)
@@ -958,6 +961,50 @@ describe('TrasbordoTotaleRentriUseCase', () => {
         nulla.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
       ).resolves.toMatchObject({ esito: 'NIENTE_DA_VERIFICARE' })
       expect(nulla.client.leggiFormulario).not.toHaveBeenCalled()
+    })
+
+    it('accettato da un altro prima della prenotazione: l esito si decide sullo storico riletto', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const elenca = a.eventi.elenca.bind(a.eventi)
+      jest.spyOn(a.eventi, 'elenca').mockImplementationOnce(async (t, f) => {
+        const prima = await elenca(t, f)
+        const pendente = a.eventi.righe.find(r => r.esito === 'INCERTA')!
+        await a.eventi.registra({ ...pendente, esito: 'ACCETTATA', dettaglioEnte: null })
+        return prima
+      })
+
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+    })
+
+    it('verifica: richiedeConferma distingue l invio rimasto aperto dal rifiuto certo', async () => {
+      const verifica = (a: ReturnType<typeof ambiente>) =>
+        a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
+      const aperto = ambiente({ trasbordo: null })
+      await invioSenzaEsito(aperto, 'INCERTA', null, 3600_000)
+      await expect(verifica(aperto)).resolves.toMatchObject({
+        esito: 'ASSENTE',
+        richiedeConferma: true,
+      })
+
+      const rifiutato = ambiente({ trasbordo: null })
+      await invioSenzaEsito(rifiutato, 'INCERTA', 'tr-x', 3600_000)
+      rifiutato.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [] },
+      })
+      await expect(verifica(rifiutato)).resolves.toMatchObject({
+        esito: 'ASSENTE',
+        richiedeConferma: false,
+      })
+
+      await expect(verifica(ambiente())).resolves.toMatchObject({
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
     })
 
     it('verifica esplicita: l ente mostra un trasbordo DIVERSO dopo la finestra = ALTRO_TRASBORDO (non ASSENTE); tratta non salvata = PRESENTE con trattaLocaleCreata false', async () => {

@@ -74,7 +74,7 @@ export class EventiFirRentriRepository extends IEventiFirRentriRepository {
     })
   }
 
-  async elenca(tenantId: string, firId: string, limite = 200): Promise<EventoFirRentri[]> {
+  async elenca(tenantId: string, firId: string, limite?: number): Promise<EventoFirRentri[]> {
     const righe = await this.prisma.firEventoRentri.findMany({
       where: { tenantId, firId },
       orderBy: { createdAt: 'desc' },

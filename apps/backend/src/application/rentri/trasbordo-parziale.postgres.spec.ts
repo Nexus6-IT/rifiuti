@@ -409,6 +409,41 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     expect(await figliDi(origine.id)).toHaveLength(1)
   })
 
+  it('annullato con un invio aperto piu recente di una ACCETTATA: si chiude e il trasbordo dopo parte', async () => {
+    const origine = await firOrigine()
+    const eventi = new EventiFirRentriRepository(app)
+    const primo = useCase({ eventi })
+    primo.client.inviaTrasbordoParziale.mockRejectedValueOnce(new Error('ECONNRESET'))
+    await nelTenant(() => primo.build().invia(COMANDO(origine.id))).catch(() => undefined)
+    const [figlio] = await figliDi(origine.id)
+    await owner.fIR.update({ where: { id: figlio.id }, data: { status: 'CANCELLED' } })
+    // L'accettazione di prima (poi azzerata dal portale) e' piu' vecchia dell'invio rimasto aperto.
+    await owner.firEventoRentri.create({
+      data: {
+        tenantId,
+        firId: origine.id,
+        operazione: 'TrasbordoParziale',
+        payload: { numero_fir: figlio.rentriNumeroFir },
+        esito: 'ACCETTATA',
+        createdAt: new Date(Date.now() - 86_400_000),
+      },
+    })
+    const h = useCase({ eventi })
+    h.client.leggiFormulario.mockResolvedValue({
+      stato_formulario: 'InserimentoAccettazione',
+      dati_trasbordi_parziali: [{ numero_fir: figlio.rentriNumeroFir }],
+    })
+    const nuovo = () =>
+      nelTenant(() => h.build().invia(COMANDO(origine.id, { quantitaTrasbordata: 1 })))
+
+    await expect(nuovo()).rejects.toMatchObject({
+      metadata: { rule: 'TRASBORDO_PARZIALE_GIA_REGISTRATO' },
+    })
+    await nuovo()
+
+    expect(h.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+  })
+
   it('l ente rifiuta: il figlio resta (emesso e legato) e «Riprova» lo porta a termine senza crearne un secondo', async () => {
     const origine = await firOrigine()
     const rifiuta = useCase({ postRifiutata: true })

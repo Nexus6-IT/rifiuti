@@ -152,6 +152,8 @@ export interface EsitoVerificaTrasbordoTotale {
   esito: EsitoRiconciliazione
   /** Solo con `PRESENTE`: `false` se la tratta locale non si e' potuta salvare (l'ente ha comunque il trasbordo). */
   trattaLocaleCreata?: boolean
+  /** `true`: l'invio resta aperto e un nuovo invio chiedera' conferma. */
+  richiedeConferma: boolean
 }
 
 export interface ComandoFirmaTrasbordoTotale {
@@ -479,7 +481,7 @@ export class TrasbordoTotaleRentriUseCase {
     const { firId, tenantId, utenteId, correlationId } = comando
     const fir = await this.leggiFirLegato(firId, tenantId)
     await this.verificaModulo(tenantId)
-    const { esito, trattaLocaleCreata } = await this.riconciliaSottoPrenotazione(
+    const { esito, trattaLocaleCreata, daConfermare } = await this.riconciliaSottoPrenotazione(
       fir,
       tenantId,
       utenteId,
@@ -489,6 +491,7 @@ export class TrasbordoTotaleRentriUseCase {
       operazione: OPERAZIONE_INVIO,
       esito,
       ...(trattaLocaleCreata !== undefined && { trattaLocaleCreata }),
+      richiedeConferma: daConfermare !== undefined,
     }
   }
 
@@ -702,10 +705,10 @@ export class TrasbordoTotaleRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultimo trasbordo totale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
     // Transazione conclusa con errore e nessun tentativo precedente: l'ente non ha il trasbordo.
@@ -818,6 +821,7 @@ export class TrasbordoTotaleRentriUseCase {
     if (!daConfermare) return null
     const inviato = corpoDaPayload(daConfermare.payload)
     const tentativo = esigiConferma({
+      storico,
       rule: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
       cosa: inviato ? descriviTrasbordo(inviato) : 'un trasbordo totale',
       oraPressoEnte: pressoEnte

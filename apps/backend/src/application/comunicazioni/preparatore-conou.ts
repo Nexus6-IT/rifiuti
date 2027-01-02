@@ -255,7 +255,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
         ragioneSociale: sede?.ditta.ragioneSociale ?? '',
         indirizzo: raccolta?.indirizzo ?? sede?.via ?? '',
         civico: raccolta ? (raccolta.civico ?? '-') : (sede?.civico ?? ''),
-        provincia: comuneRaccolta?.provinciaSigla ?? sede?.provincia ?? '',
+        provincia: comuneRaccolta?.provinciaSigla ?? istatRiga?.sigla ?? sede?.provincia ?? '',
         comune: comuneRaccolta?.name ?? sede?.comune ?? '',
         ateco: ateco ?? '',
         istat: istatRiga ? `0${istatRiga.regioneCodice}${istatRiga.istat6}` : '',

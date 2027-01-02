@@ -38,6 +38,9 @@ export abstract class IEventiFirRentriRepository {
     evento: NuovoEventoFirRentri,
     ultimoInvioVisto: string | null
   ): Promise<EventoFirRentri | null>
-  /** Dal piu' recente; `limite` di default 200. */
+  /**
+   * Dal piu' recente. Senza `limite` e' tutto lo storico del FIR: chi decide (invio, firma, riconciliazione) non
+   * deve mai vedere una storia troncata. La sola consultazione passa il suo limite.
+   */
   abstract elenca(tenantId: string, firId: string, limite?: number): Promise<EventoFirRentri[]>
 }
