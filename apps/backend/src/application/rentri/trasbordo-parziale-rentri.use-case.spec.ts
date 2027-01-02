@@ -1115,6 +1115,16 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
     })
 
+    it('l invio incerto seguito da 200 eventi di altre operazioni si vede ancora: domanda', async () => {
+      const a = await conAnnullatoIncerto()
+      for (let i = 0; i < 200; i++) {
+        await a.eventi.registra({ ...a.riga, operazione: 'DatiQuantita', esito: 'ACCETTATA' })
+      }
+
+      expect((await errore(a)).rule).toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
+      nienteDiNuovo(a)
+    })
+
     it.each([
       ['senza transazione, entro la finestra', undefined, 60_000],
       ['transazione in elaborazione da meno di 24 ore', 'tr-x', 3600_000],

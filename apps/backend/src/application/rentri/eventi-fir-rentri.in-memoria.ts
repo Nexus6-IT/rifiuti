@@ -25,7 +25,7 @@ export class EventiFirRentriInMemoria extends IEventiFirRentriRepository {
     return (ultimo?.id ?? null) === ultimoInvioVisto ? this.registra(evento) : null
   }
 
-  async elenca(tenantId: string, firId: string, limite = 200): Promise<EventoFirRentri[]> {
+  async elenca(tenantId: string, firId: string, limite?: number): Promise<EventoFirRentri[]> {
     return this.righe
       .filter(r => r.tenantId === tenantId && r.firId === firId)
       .slice()

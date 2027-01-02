@@ -261,6 +261,26 @@ describe('FIR in viaggio P2 — storico fir_eventi_rentri, Postgres reale, ruolo
       expect(await nelTenant(a.t, () => repo.registraInvio(invio(a), primo!.id))).not.toBeNull()
     })
 
+    it('l ultimo invio si vede anche dopo 200 eventi di altre operazioni', async () => {
+      const a = await azienda()
+      const primo = await nelTenant(a.t, () => repo.registraInvio(invio(a), null))
+      await owner.firEventoRentri.createMany({
+        data: Array.from({ length: 200 }, (_, i) => ({
+          tenantId: a.t,
+          firId: a.fir,
+          operazione: 'DatiQuantita',
+          esito: 'ACCETTATA',
+          createdAt: new Date(primo!.createdAt.getTime() + i + 1),
+        })),
+      })
+
+      const storico = await nelTenant(a.t, () => repo.elenca(a.t, a.fir))
+
+      expect(storico).toHaveLength(201)
+      expect(storico.find(e => e.operazione === 'SostaTecnica')?.id).toBe(primo!.id)
+      expect(await nelTenant(a.t, () => repo.elenca(a.t, a.fir, 200))).toHaveLength(200)
+    })
+
     it('altra azienda: nessuna riga', async () => {
       const a = await azienda()
       const b = await azienda()
