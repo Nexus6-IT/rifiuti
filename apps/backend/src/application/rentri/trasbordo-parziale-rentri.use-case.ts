@@ -280,6 +280,17 @@ export class TrasbordoParzialeRentriUseCase {
       await this.verificaAzioniPerInvio(origine, tenantId, correlationId)
       await this.verificaNessunFiglioPendente(origine, tenantId, figliEsistenti)
       const sostituisce = chiediConferma()
+      // Riletto subito prima di creare il figlio: se intanto un altro ha usato la conferma, non nasce un secondo
+      // figlio (la guardia in `dichiara` resta per il tempo fra qui e il POST).
+      if (
+        sostituisce &&
+        this.confermaGiaUsata(await this.eventi.elenca(tenantId, firId), sostituisce)
+      ) {
+        throw this.inVerifica(
+          'Questa conferma è già stata usata da un altro invio del trasbordo parziale: controlla lo storico. ' +
+            'Nessun formulario figlio è stato creato.'
+        )
+      }
       const figlio = await this.creaFiglioLegato(origine, comando, causale)
       risultato = await this.portaAvanti(origine, figlio.id, {
         tenantId,
@@ -740,7 +751,8 @@ export class TrasbordoParzialeRentriUseCase {
     if (contesto.sostituisce && this.confermaGiaUsata(storico, contesto.sostituisce)) {
       throw this.inVerifica(
         `Questa conferma è già stata usata da un altro invio: il formulario figlio ${numeroFiglio} è stato creato ` +
-          "ma non dichiarato. Prima di usare «Riprova» controlla lo storico e i trasbordi presso l'ente."
+          "ma non dichiarato. Prima di usare «Riprova» controlla lo storico e i trasbordi presso l'ente: se quel " +
+          'trasbordo risulta già, il formulario figlio si può annullare dal suo dettaglio.'
       )
     }
     const confermato =

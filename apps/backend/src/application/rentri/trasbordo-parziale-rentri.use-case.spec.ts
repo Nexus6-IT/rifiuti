@@ -1243,7 +1243,33 @@ describe('TrasbordoParzialeRentriUseCase', () => {
 
       expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
       expect(e.details).toContain('già stata usata')
+      expect(e.details).toContain('annullare dal suo dettaglio')
       expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
+    it('la conferma viene usata durante i controlli: nessun secondo figlio', async () => {
+      const a = await conAnnullatoIncerto()
+      const { conferma } = await errore(a)
+      a.getAzioni.execute.mockImplementationOnce(async () => {
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: 'BCDFGH00070ZH' },
+          transazioneId: null,
+          esito: 'INVIATA',
+          dettaglioEnte: `nuovo invio confermato dopo il tentativo ${a.riga.id}. in invio`,
+          statoFormularioDopo: null,
+          utenteId: 'u2',
+        })
+        return { azioni: [{ operazione: 'TrasbordoParziale' }] }
+      })
+
+      const e = await errore(a, { reinvioConfermato: conferma })
+
+      expect(e.rule).toBe('TRASBORDO_PARZIALE_IN_VERIFICA')
+      expect(e.details).toContain('già stata usata')
+      nienteDiNuovo(a)
     })
 
     it('confermato e poi rifiutato con certezza: il vecchio tentativo resta aperto e si chiede ancora', async () => {
