@@ -1282,6 +1282,21 @@ describe('SostaTecnicaRentriUseCase', () => {
       })
     })
 
+    it('ultimo invio chiuso e uno piu vecchio aperto: nulla da verificare, ma reinviare il vecchio chiede', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a)
+      await sostaNostraInSospeso(a, { ...CORPO, luogo_stazionamento: 'Piazzale B' })
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+      soloLettura(a)
+      await domanda(a)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
     it('transazione conclusa con errore: ASSENTE senza conferma', async () => {
       const a = ambiente({ soste: [] })
       await invioPerso(a, 3600_000, 'tr-x')
