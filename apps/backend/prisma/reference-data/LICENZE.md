@@ -41,3 +41,14 @@ CAP dei 7 codici, consultati il 2027-01-02:
 | Setteville                      | 32038 | https://www.comune.setteville.bl.it                                      |
 | Santa Caterina d'Este           | 35049 | https://www.comune.santacaterinadeste.pd.it                              |
 | Misiliscemi                     | 91031 | https://www.comune.misiliscemi.tp.it                                     |
+
+### Fusioni del 2026
+
+Fonte ISTAT: https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx,
+foglio «CODICI al 21_02_2026», consultato il 2027-01-02 (il file `.csv` della stessa pagina, usato
+sopra, è fermo al 26/01/2024). Lirio 018082 è incorporato in Montalto Pavese 018094; Castegnero 024027
+e Nanto 024071 formano Castegnero Nanto 024129 (catastale M439). Coordinate di 024129 da Wikidata
+(CC0). CAP vuoto: il comune ne ha due (36020 e 36024, https://www.tuttitalia.it/veneto/82-castegnero-nanto/).
+
+**Non ancora recepiti: i codici della Sardegna cambiati dal 2026.** `comuni.csv` e `province.csv`
+tengono per la Sardegna i codici precedenti.

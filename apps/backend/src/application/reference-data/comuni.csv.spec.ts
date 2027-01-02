@@ -9,7 +9,8 @@ const [intestazione, ...comuni] = parseCsv(
 const perCodice = new Map(comuni.map(r => [r[0], r]))
 const attuali = comuni.filter(r => !r[5])
 
-// ISTAT, elenco dei comuni consultato il 2027-01-02 (fonti in prisma/reference-data/LICENZE.md).
+// Fusioni e incorporazioni fino al 21/02/2026. I codici della Sardegna cambiati nel 2026 non sono
+// ancora recepiti. Fonti in prisma/reference-data/LICENZE.md.
 const SOSTITUZIONI: Record<string, string> = {
   '005079': '005122',
   '005110': '005122',
@@ -19,7 +20,10 @@ const SOSTITUZIONI: Record<string, string> = {
   '013199': '013256',
   '013228': '013256',
   '018002': '018026',
+  '018082': '018094',
+  '024027': '024129',
   '024044': '024128',
+  '024071': '024129',
   '024103': '024128',
   '025002': '025075',
   '025070': '025075',
@@ -64,17 +68,20 @@ describe('comuni.csv', () => {
     )
   })
 
-  it('i comuni attuali sono quelli dell’elenco ISTAT', () => {
-    expect(attuali).toHaveLength(7896)
+  // L'elenco ISTAT al 21/02/2026 ne ha altrettanti, ma con i codici nuovi per la Sardegna.
+  it('i comuni attuali sono tanti quanti nell’elenco ISTAT', () => {
+    expect(attuali).toHaveLength(7894)
   })
 
   it('ha i comuni nuovi con codice catastale e CAP', () => {
-    const nuovi = ['005122', '012144', '013256', '024128', '025075', '028108', '081025']
+    const nuovi = ['005122', '012144', '013256', '024128', '024129', '025075', '028108', '081025']
     expect(nuovi.map(c => perCodice.get(c)?.slice(1))).toEqual([
       ['Moransengo-Tonengo', 'AT', 'M434', '14027', ''],
       ['Bardello con Malgesso e Bregano', 'VA', 'M433', '21009', ''],
       ['Uggiate con Ronago', 'CO', 'M435', '22029', ''],
       ['Sovizzo', 'VI', 'M436', '36049', ''],
+      // Due CAP nello stesso comune (36020 e 36024): vuoto.
+      ['Castegnero Nanto', 'VI', 'M439', '', ''],
       ['Setteville', 'BL', 'M437', '32038', ''],
       ["Santa Caterina d'Este", 'PD', 'M438', '35049', ''],
       ['Misiliscemi', 'TP', 'M432', '91031', ''],

@@ -3,6 +3,7 @@ code;name;provinciaSigla;codiceCatastale;cap;sostituitoDa
 012144;Bardello con Malgesso e Bregano;VA;M433;21009;
 013256;Uggiate con Ronago;CO;M435;22029;
 024128;Sovizzo;VI;M436;36049;
+024129;Castegnero Nanto;VI;M439;;
 025075;Setteville;BL;M437;32038;
 028001;Abano Terme;PD;A001;35031;
 028108;Santa Caterina d'Este;PD;M438;35049;
@@ -1568,7 +1569,7 @@ code;name;provinciaSigla;codiceCatastale;cap;sostituitoDa
 015062;Castano Primo;MI;C052;20022;
 018037;Casteggio;PV;C053;27045;
 017040;Castegnato;BS;C055;25045;
-024027;Castegnero;VI;C056;36020;
+024027;Castegnero;VI;C056;36020;024129
 064022;Castel Baronia;AV;C058;83040;
 005024;Castel Boglione;AT;C064;14040;
 039006;Castel Bolognese;RA;C065;48014;
@@ -3531,7 +3532,7 @@ code;name;provinciaSigla;codiceCatastale;cap;sostituitoDa
 064044;Lioni;AV;E605;83047;
 083041;Lipari;ME;E606;98055;
 013129;Lipomo;CO;E607;22030;
-018082;Lirio;PV;E608;27040;
+018082;Lirio;PV;E608;27040;018094
 015122;Liscate;MI;E610;20060;
 069049;Liscia;CH;E611;66050;
 054025;Lisciano Niccone;PG;E613;06060;
@@ -4483,7 +4484,7 @@ code;name;provinciaSigla;codiceCatastale;cap;sostituitoDa
 096038;Muzzano;BI;F833;13895;
 022124;Nago-Torbole;TN;F835;38069;
 021055;Nalles;BZ;F836;39010;
-024071;Nanto;VI;F838;36024;
+024071;Nanto;VI;F838;36024;024129
 063049;Napoli;NA;F839;80121;
 095031;Narbolia;OR;F840;09070;
 111044;Narcao;SU;F841;09010;
