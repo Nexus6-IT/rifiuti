@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs'
 import axios, { AxiosResponse } from 'axios'
 import { HttpService } from '@nestjs/axios'
 import { createServer, AddressInfo } from 'net'
+import { createServer as createHttpServer } from 'http'
 
 /** Costruisce un errore axios-like con corpo `application/problem+json`. */
 function erroreProblemDetails(
@@ -1003,6 +1004,40 @@ describe('RENTRIApiClient', () => {
 
         expect(await crea()).toBeInstanceOf(TrasmissioneRentriIncertaError)
         expect(mockHttpService.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('con axios vero un 307 verso una porta chiusa: il POST e partito, resta incerta', async () => {
+        const chiuso = createServer()
+        await new Promise<void>(pronto => chiuso.listen(0, '127.0.0.1', pronto))
+        const { port: portaChiusa } = chiuso.address() as AddressInfo
+        await new Promise<void>(fatto => chiuso.close(() => fatto()))
+
+        const ricevuti: string[] = []
+        const server = createHttpServer((richiesta, risposta) => {
+          ricevuti.push(richiesta.method as string)
+          richiesta.resume()
+          richiesta.on('end', () => {
+            risposta.writeHead(307, { Location: `http://127.0.0.1:${portaChiusa}/altrove` })
+            risposta.end()
+          })
+        })
+        await new Promise<void>(pronto => server.listen(0, '127.0.0.1', pronto))
+        try {
+          mockConfig.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+          const http = new HttpService(axios.create({ proxy: false }))
+          mockHttpService.post.mockImplementation((...a: Parameters<HttpService['post']>) =>
+            http.post(...a)
+          )
+
+          const errore = await crea()
+
+          expect(ricevuti).toEqual(['POST'])
+          expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+          expect(eRichiestaNonPartita(errore)).toBe(false)
+        } finally {
+          server.closeAllConnections()
+          await new Promise<void>(fatto => server.close(() => fatto()))
+        }
       })
 
       it('con axios vero su una porta locale chiusa: non partita', async () => {
