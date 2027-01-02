@@ -143,7 +143,10 @@ describe('MudAggregazioneService', () => {
       },
       giacenzaIniziale: { findMany: jest.fn().mockResolvedValue([]) },
     }
-    referenceData = { findComuneByName: jest.fn().mockResolvedValue({ code: '015146' }) }
+    referenceData = {
+      findComuneByName: jest.fn().mockResolvedValue({ code: '015146' }),
+      findComuneByCode: jest.fn().mockResolvedValue(null),
+    }
     service = new MudAggregazioneService(prisma, referenceData, logger)
   })
 
@@ -2300,6 +2303,29 @@ describe('MudAggregazioneService', () => {
       expect(c[0].gravita).toBe('BLOCCANTE')
       expect(c[0].messaggio).toBe(
         "Le unità locali da dichiarare sono in province diverse (Sede: MI; Deposito: RM): un file MUD può contenere solo dichiarazioni della stessa provincia, altrimenti viene rifiutato. La generazione di un file per provincia non è ancora supportata (contattare l'assistenza)."
+      )
+    })
+
+    it('v2: province diverse, l’etichetta è la sigla del codice e non quella scritta sulla sede', async () => {
+      impostaSedi(
+        [
+          sede1({ comune: 'Montecopiolo', provincia: 'PU' }),
+          sede2({ comune: 'Pesaro', provincia: 'PU' }),
+        ],
+        [registro('reg-A', 'ul-1'), registro('reg-B', 'ul-2', 'Deposito')]
+      )
+      referenceData.findComuneByName.mockImplementation(async (comune: string) =>
+        comune === 'Pesaro' ? { code: '041044' } : { code: '099030' }
+      )
+      referenceData.findComuneByCode.mockImplementation(async (code: string) => ({
+        provinciaSigla: code === '099030' ? 'RN' : 'PU',
+      }))
+      impostaDati({ movimenti: unoPerSede() })
+
+      const r = await service.aggrega('t1', 2025)
+
+      expect(conCodice(r.controlli, 'UNITA_LOCALI_PROVINCE_DIVERSE')[0].messaggio).toContain(
+        '(Deposito: PU; Sede: RN)'
       )
     })
 
