@@ -37,6 +37,38 @@ export function eRichiestaNonPartita(errore: unknown): boolean {
 }
 
 /**
+ * Codici con cui la connessione non si e' mai stabilita (rifiutata, nome non risolto, certificato del server non
+ * accettato): nessun byte della richiesta e' uscito. `ECONNRESET`, `ETIMEDOUT`, `EPIPE`, `socket hang up` e gli
+ * errori TLS generici possono arrivare a richiesta gia' spedita: NON vanno qui. In dubbio, incerto.
+ */
+const CONNESSIONE_MAI_RIUSCITA: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
+/**
+ * Il codice dell'errore di una chiamata HTTP che prova che la richiesta non e' mai partita, altrimenti `null`.
+ * Dopo un redirect un primo invio c'e' gia' stato: `null`.
+ */
+export function codiceConnessioneMaiRiuscita(errore: unknown): string | null {
+  const { code, request } = (errore ?? {}) as {
+    code?: unknown
+    request?: { _redirectCount?: number }
+  }
+  if (request?._redirectCount) return null
+  return typeof code === 'string' && CONNESSIONE_MAI_RIUSCITA.has(code) ? code : null
+}
+
+/**
  * Tolleranza fra l'orologio dell'ente e il nostro nel confronto fra la data di una risorsa trovata presso l'ente e
  * l'inizio del tentativo (recupero dopo un esito incerto).
  */
