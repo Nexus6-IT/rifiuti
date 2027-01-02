@@ -70,6 +70,7 @@ import {
 import { AnnotazioneFirRentriDto } from './dto/annotazione-fir-rentri.dto'
 import {
   EsitoSostaTecnica,
+  EsitoVerificaSostaTecnica,
   SostaTecnicaRentriUseCase,
 } from '../../application/rentri/sosta-tecnica-rentri.use-case'
 import { SostaTecnicaFirRentriDto } from './dto/sosta-tecnica-fir-rentri.dto'
@@ -980,6 +981,43 @@ export class RentriFirLifecycleController {
       })
     } catch (error: any) {
       this.logger.error('Sosta tecnica RENTRI non riuscita', error, { firId, tenantId })
+      throw this.mappaErroreDominio(error)
+    }
+  }
+
+  /**
+   * «Verifica con l'ente» (FIR in viaggio, P5): riconcilia un invio di sosta tecnica rimasto senza esito. Fa
+   * solo letture presso l'ente: nessun nuovo invio, nessuna firma, nessuna domanda.
+   */
+  @Post(':id/sosta-tecnica/verifica')
+  @BloccatoInContinuita()
+  @ApiOperation({
+    summary: 'Verifica con l’ente una sosta tecnica rimasta senza esito',
+    description:
+      "Legge il formulario presso l'ente e chiude l'invio rimasto senza esito se la sosta c'e'. Se non c'e' piu' dopo la finestra di attesa l'invio resta aperto (richiedeConferma) e si ripete solo con conferma. Non invia nulla e non chiede firme.",
+  })
+  @ApiResponse({ status: 201, description: 'PRESENTE, ASSENTE o NIENTE_DA_VERIFICARE' })
+  @ApiResponse({ status: 404, description: 'FIR non trovato' })
+  @ApiResponse({ status: 409, description: 'SOSTA_TECNICA_IN_VERIFICA o SESSIONE_FIRMA_IN_CORSO' })
+  async verificaSostaTecnica(
+    @Param('id') firId: string,
+    @Body() dto: FirmaPartenzaFirRentriDto,
+    @TenantId() tenantId: string,
+    @UserId() userId: string,
+    @Req() req: any
+  ): Promise<EsitoVerificaSostaTecnica> {
+    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    this.logger.debug('Verifica sosta tecnica RENTRI richiesta', { firId, tenantId, userId })
+
+    try {
+      return await this.sostaTecnicaUseCase.verifica({
+        firId,
+        tenantId,
+        utenteId: userId,
+        correlationId: dto?.correlationId,
+      })
+    } catch (error: any) {
+      this.logger.error('Verifica sosta tecnica RENTRI non riuscita', error, { firId, tenantId })
       throw this.mappaErroreDominio(error)
     }
   }

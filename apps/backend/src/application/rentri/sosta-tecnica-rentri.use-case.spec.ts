@@ -1187,4 +1187,109 @@ describe('SostaTecnicaRentriUseCase', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND' })
     })
   })
+  describe('verifica: solo riconciliazione, mai un invio', () => {
+    const verifica = (a: ReturnType<typeof ambiente>) =>
+      a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT, utenteId: 'u1' })
+
+    async function invioPerso(
+      a: ReturnType<typeof ambiente>,
+      eta = 3600_000,
+      transazioneId: string | null = null
+    ) {
+      const riga = await a.eventi.registra({
+        tenantId: TENANT,
+        firId: FIR_ID,
+        operazione: 'SostaTecnica',
+        payload: CORPO,
+        transazioneId,
+        esito: 'INCERTA',
+        dettaglioEnte: 'timeout',
+        statoFormularioDopo: null,
+        utenteId: 'u1',
+      })
+      riga.createdAt = new Date(Date.now() - eta)
+    }
+
+    function soloLettura(a: ReturnType<typeof ambiente>) {
+      expect(a.getAzioni.execute).not.toHaveBeenCalled()
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+      expect(a.completa.execute).not.toHaveBeenCalled()
+    }
+
+    it('l ente ha la sosta: PRESENTE, senza conferma, prenotazione rilasciata', async () => {
+      const a = ambiente({ soste: [{ ...CORPO, dati_firma: null }] })
+      await invioPerso(a)
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'PRESENTE',
+        richiedeConferma: false,
+      })
+      expect(await righeSosta(a)).toEqual(['ACCETTATA', 'INCERTA'])
+      expect(await a.sessioni.trovaAperta(TENANT, FIR_ID)).toBeNull()
+      soloLettura(a)
+    })
+
+    it('assente oltre la finestra: ASSENTE con richiedeConferma, e il nuovo invio fa la domanda', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a)
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'ASSENTE',
+        richiedeConferma: true,
+      })
+      expect(await righeSosta(a)).toEqual(['INCERTA'])
+      soloLettura(a)
+      rimettiAzioni(a)
+      await domanda(a)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('transazione conclusa con errore: ASSENTE senza conferma', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a, 3600_000, 'tr-x')
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [] },
+      })
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'ASSENTE',
+        richiedeConferma: false,
+      })
+      expect(await righeSosta(a)).toEqual(['RIFIUTATA', 'INCERTA'])
+      soloLettura(a)
+    })
+
+    it('dentro la finestra: 409 IN_VERIFICA e prenotazione rilasciata', async () => {
+      const a = ambiente({ soste: [] })
+      await invioPerso(a, 1000)
+
+      await expect(verifica(a)).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_IN_VERIFICA' }),
+      })
+      expect(await a.sessioni.trovaAperta(TENANT, FIR_ID)).toBeNull()
+      soloLettura(a)
+    })
+
+    it('nessun invio in sospeso: NIENTE_DA_VERIFICARE senza chiamare l ente', async () => {
+      const a = ambiente()
+
+      await expect(verifica(a)).resolves.toEqual({
+        operazione: 'SostaTecnica',
+        esito: 'NIENTE_DA_VERIFICARE',
+        richiedeConferma: false,
+      })
+      expect(a.client.leggiFormulario).not.toHaveBeenCalled()
+      soloLettura(a)
+    })
+
+    it('modulo spento: MODULO_NON_ATTIVO', async () => {
+      await expect(verifica(ambiente({ moduli: ['fir'] }))).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'MODULO_NON_ATTIVO' }),
+      })
+    })
+  })
 })

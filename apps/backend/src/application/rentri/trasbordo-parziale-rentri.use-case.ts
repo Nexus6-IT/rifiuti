@@ -273,12 +273,13 @@ export class TrasbordoParzialeRentriUseCase {
       // lettura e la creazione. Un annullato non blocca nulla, e conta nel residuo solo se l'ente lo ha ricevuto
       // come trasbordo dichiarato (v. `quantitaGiaTrasbordata`).
       const tuttiFigli = await this.trasbordi.elencaFigli(tenantId, firId)
-      const sostituisce = await this.verificaAnnullatiIncerti(origine, comando, tuttiFigli)
+      const chiediConferma = await this.verificaAnnullatiIncerti(origine, comando, tuttiFigli)
       const figliEsistenti = tuttiFigli.filter(f => !f.annullato)
       const gia = await this.quantitaGiaTrasbordata(origine, tenantId, tuttiFigli)
       this.validaQuantita(origine, comando.quantitaTrasbordata, gia)
       await this.verificaAzioniPerInvio(origine, tenantId, correlationId)
       await this.verificaNessunFiglioPendente(origine, tenantId, figliEsistenti)
+      const sostituisce = chiediConferma()
       const figlio = await this.creaFiglioLegato(origine, comando, causale)
       risultato = await this.portaAvanti(origine, figlio.id, {
         tenantId,
@@ -952,19 +953,13 @@ export class TrasbordoParzialeRentriUseCase {
     stato: StatoFormulario | null,
     scrivi: (riga: NuovoEventoFirRentri) => Promise<void>
   ): Promise<void> {
-    const storico = await this.eventi.elenca(tenantId, origine.id)
-    const giaChiuso = storico.some(
-      e =>
-        e.operazione === OPERAZIONE_INVIO &&
-        e.esito === 'ACCETTATA' &&
-        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
+    const { aperto, delFiglio } = this.invioSenzaEsito(
+      await this.eventi.elenca(tenantId, origine.id),
+      numeroFiglio
     )
-    if (giaChiuso) return
-    const ultimo = storico.find(
-      e =>
-        e.operazione === OPERAZIONE_INVIO &&
-        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
-    )
+    // Gia' chiuso solo se non c'e' un invio aperto piu' recente dell'accettazione (reset dal portale).
+    if (!aperto && delFiglio.some(e => e.esito === 'ACCETTATA')) return
+    const ultimo = aperto ?? delFiglio[0]
     await scrivi({
       tenantId,
       firId: origine.id,
@@ -1021,10 +1016,10 @@ export class TrasbordoParzialeRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(aperto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
 
@@ -1071,6 +1066,7 @@ export class TrasbordoParzialeRentriUseCase {
     }
     if (!daConfermare) return null
     const tentativo = esigiConferma({
+      storico,
       rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
       cosa: `il trasbordo parziale del formulario figlio ${numeroFiglio}`,
       oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",
@@ -1151,15 +1147,17 @@ export class TrasbordoParzialeRentriUseCase {
 
   /**
    * Un figlio ANNULLATO in locale la cui dichiarazione non ha mai avuto un esito certo puo' essere presso
-   * l'ente, o comparirvi: un nuovo trasbordo non parte in silenzio. Si decide PRIMA di creare il figlio, sotto
-   * la prenotazione. (I figli vivi non dichiarati li ferma `verificaNessunFiglioPendente`.) Restituisce il
-   * tentativo che la persona ha confermato di sostituire, o `null`.
+   * l'ente, o comparirvi: un nuovo trasbordo non parte in silenzio. La riconciliazione avviene subito, sotto
+   * la prenotazione. (I figli vivi non dichiarati li ferma `verificaNessunFiglioPendente`.) La domanda invece e'
+   * restituita al chiamante, che la pone DOPO i controlli su quantita' e `/azioni` (inutile confermare un invio
+   * che non potrebbe partire) e PRIMA di creare il figlio: solleva la domanda, o restituisce il tentativo che la
+   * persona ha confermato di sostituire (`null` se non c'e' nulla da chiedere).
    */
   private async verificaAnnullatiIncerti(
     origine: FIR,
     comando: ComandoTrasbordoParziale,
     figli: { annullato: boolean; numeroFirRentri: string | null }[]
-  ): Promise<string | null> {
+  ): Promise<() => string | null> {
     const { tenantId, utenteId } = comando
     const storico = await this.eventi.elenca(tenantId, origine.id)
     const daChiedere: { numero: string; esame: Riconciliazione }[] = []
@@ -1191,30 +1189,33 @@ export class TrasbordoParzialeRentriUseCase {
       }
       if (esame.daConfermare) daChiedere.push({ numero, esame })
     }
-    if (daChiedere.length === 0) return null
+    if (daChiedere.length === 0) return () => null
 
-    // Una domanda alla volta: l'impronta comprende tutti i tentativi aperti.
-    const [{ numero, esame }, ...altri] = daChiedere
-    const tentativo = esigiConferma({
-      rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
-      cosa: `il trasbordo parziale del formulario figlio ${numero}, poi annullato in WasteFlow`,
-      oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",
-      ancoraInElaborazione: esame.ancoraInElaborazione,
-      tentativo: esame.daConfermare as EventoFirRentri,
-      voci: [
-        ...esame.trasbordi.map(t => `${t.numeroFir}:${t.firmato ? 1 : 0}`),
-        ...altri.map(a => (a.esame.daConfermare as EventoFirRentri).id),
-      ],
-      conferma: comando.reinvioConfermato,
-      illeggibili: esame.illeggibili,
-    })
-    this.logger.info('Nuovo trasbordo parziale confermato dopo un invio senza esito', {
-      firId: origine.id,
-      tenantId,
-      utenteId,
-      tentativo,
-    })
-    return tentativo
+    return () => {
+      // Una domanda alla volta: l'impronta comprende tutti i tentativi aperti.
+      const [{ numero, esame }, ...altri] = daChiedere
+      const tentativo = esigiConferma({
+        storico,
+        rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+        cosa: `il trasbordo parziale del formulario figlio ${numero}, poi annullato in WasteFlow`,
+        oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",
+        ancoraInElaborazione: esame.ancoraInElaborazione,
+        tentativo: esame.daConfermare as EventoFirRentri,
+        voci: [
+          ...esame.trasbordi.map(t => `${t.numeroFir}:${t.firmato ? 1 : 0}`),
+          ...altri.map(a => (a.esame.daConfermare as EventoFirRentri).id),
+        ],
+        conferma: comando.reinvioConfermato,
+        illeggibili: esame.illeggibili,
+      })
+      this.logger.info('Nuovo trasbordo parziale confermato dopo un invio senza esito', {
+        firId: origine.id,
+        tenantId,
+        utenteId,
+        tentativo,
+      })
+      return tentativo
+    }
   }
 
   /** Un invio successivo non rifiutato porta la traccia della conferma di quel tentativo (storico dal piu' recente). */

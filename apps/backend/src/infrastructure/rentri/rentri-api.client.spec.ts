@@ -7,7 +7,9 @@ import {
 } from './rentri-api.client'
 import { eRichiestaNonPartita } from './esito-incerto.error'
 import { of, throwError } from 'rxjs'
-import { AxiosResponse } from 'axios'
+import axios, { AxiosResponse } from 'axios'
+import { HttpService } from '@nestjs/axios'
+import { createServer, AddressInfo } from 'net'
 
 /** Costruisce un errore axios-like con corpo `application/problem+json`. */
 function erroreProblemDetails(
@@ -946,6 +948,79 @@ describe('RENTRIApiClient', () => {
       expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
       expect((errore as TrasmissioneRentriIncertaError).causa).toBe('NESSUNA_RISPOSTA')
       expect(mockHttpService.post).toHaveBeenCalledTimes(1)
+    })
+
+    describe('connessione mai riuscita: la richiesta non e partita', () => {
+      const conCodice = (code: string, extra: Record<string, unknown> = {}) =>
+        Object.assign(new Error(`${code} 203.0.113.9:443`), { code, ...extra })
+      const crea = () => client.creaFormulario('tenant-1', { dati: 'x' }).catch((e: unknown) => e)
+
+      it.each([
+        'ECONNREFUSED',
+        'ENOTFOUND',
+        'EAI_AGAIN',
+        'CERT_HAS_EXPIRED',
+        'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+        'SELF_SIGNED_CERT_IN_CHAIN',
+        'ERR_TLS_CERT_ALTNAME_INVALID',
+      ])('%s: non partita, non incerta, senza indirizzi nel messaggio', async code => {
+        mockHttpService.post.mockReturnValue(throwError(() => conCodice(code)))
+
+        const errore = await crea()
+
+        expect(eRichiestaNonPartita(errore)).toBe(true)
+        expect(errore).not.toBeInstanceOf(TrasmissioneRentriIncertaError)
+        expect((errore as Error).message).toContain(code)
+        expect((errore as Error).message).not.toContain('203.0.113.9')
+        expect(mockHttpService.post).toHaveBeenCalledTimes(1)
+      })
+
+      it.each(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNABORTED', 'EPROTO', 'EHOSTUNREACH'])(
+        '%s: resta incerta',
+        async code => {
+          mockHttpService.post.mockReturnValue(throwError(() => conCodice(code)))
+
+          const errore = await crea()
+
+          expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+          expect(eRichiestaNonPartita(errore)).toBe(false)
+        }
+      )
+
+      it('dopo un redirect il primo invio e partito: resta incerta', async () => {
+        mockHttpService.post.mockReturnValue(
+          throwError(() => conCodice('ECONNREFUSED', { request: { _redirectCount: 1 } }))
+        )
+
+        expect(await crea()).toBeInstanceOf(TrasmissioneRentriIncertaError)
+      })
+
+      it('al secondo tentativo (dopo un 429) resta incerta', async () => {
+        jest.spyOn(client as any, 'attendi').mockResolvedValue(undefined)
+        mockHttpService.post
+          .mockReturnValueOnce(throwError(() => erroreProblemDetails(429)))
+          .mockReturnValue(throwError(() => conCodice('ECONNREFUSED')))
+
+        expect(await crea()).toBeInstanceOf(TrasmissioneRentriIncertaError)
+        expect(mockHttpService.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('con axios vero su una porta locale chiusa: non partita', async () => {
+        const server = createServer()
+        await new Promise<void>(pronto => server.listen(0, '127.0.0.1', pronto))
+        const { port } = server.address() as AddressInfo
+        await new Promise<void>(chiuso => server.close(() => chiuso()))
+        mockConfig.baseUrl = `http://127.0.0.1:${port}`
+        const http = new HttpService(axios.create({ proxy: false }))
+        mockHttpService.post.mockImplementation((...a: Parameters<HttpService['post']>) =>
+          http.post(...a)
+        )
+
+        const errore = await crea()
+
+        expect(eRichiestaNonPartita(errore)).toBe(true)
+        expect((errore as Error).message).toContain('ECONNREFUSED')
+      })
     })
 
     it('errore di rentriTenantLocked.set dopo una 2xx → esito della POST conservato', async () => {

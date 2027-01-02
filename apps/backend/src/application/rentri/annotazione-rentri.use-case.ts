@@ -703,10 +703,10 @@ export class AnnotazioneRentriUseCase {
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
       scrivi
     )
-    if (esame === 'IN_ELABORAZIONE') {
+    if (esame && 'inElaborazione' in esame) {
       throw this.inVerifica(
         "L'ultima annotazione inviata è ancora in elaborazione presso l'ente: riprova fra qualche minuto." +
-          quandoSiPotraDecidere(soggetto as EventoFirRentri)
+          quandoSiPotraDecidere(esame.inElaborazione)
       )
     }
     if (!esame && altri.length === 0) return {}
@@ -852,6 +852,7 @@ export class AnnotazioneRentriUseCase {
     if (!daConfermare) return null
     const testo = (daConfermare.payload as { annotazione?: string } | null)?.annotazione
     const tentativo = esigiConferma({
+      storico,
       rule: 'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
       cosa: testo ? descriviAnnotazione(testo) : "un'annotazione",
       oraPressoEnte:

@@ -9,6 +9,8 @@ import {
   dataOraItaliana,
   eRifiutoCerto,
   esaminaTransazione,
+  esigiConferma,
+  quandoSiPotraDecidere,
   improntaPressoEnte,
   invioAperto,
   tentativiSenzaEsito,
@@ -164,5 +166,62 @@ describe('reinvio da confermare', () => {
       dettaglioEnte: 'nuovo invio confermato dopo il tentativo a. 429',
     })
     expect(invioAperto([rifiutata, riga('a', 'INCERTA')], 'X')?.id).toBe('a')
+  })
+  describe('ora mostrata nella domanda e nell attesa', () => {
+    const alle = (ora: string) => new Date(`2026-11-18T${ora}:00.000Z`)
+    const invio = (
+      i: string,
+      esito: EventoFirRentri['esito'],
+      ora: string,
+      payload: unknown = { n: 1 }
+    ) => riga(i, esito, { createdAt: alle(ora), payload: payload as never })
+    const messaggio = (storico: EventoFirRentri[], tentativo: EventoFirRentri): string => {
+      try {
+        esigiConferma({
+          rule: 'R',
+          cosa: 'x',
+          oraPressoEnte: 'y',
+          tentativo,
+          storico,
+          voci: [],
+          conferma: undefined,
+        })
+      } catch (e) {
+        return (e as { metadata: { details: string } }).metadata.details
+      }
+      throw new Error('attesa la domanda')
+    }
+
+    it('la domanda dice l ora della INVIATA di quel tentativo, non di quando l esito e mancato', () => {
+      const incerta = invio('b', 'INCERTA', '10:16')
+      const storico = [incerta, invio('a', 'INVIATA', '10:00'), invio('z', 'INVIATA', '08:00')]
+      expect(messaggio(storico, incerta)).toContain('Il 18/11/2026 11:00 è stato inviato')
+    })
+
+    it('senza la sua INVIATA resta l ora della riga, non quella di un invio di altri dati', () => {
+      const incerta = invio('b', 'INCERTA', '10:16')
+      const storico = [incerta, invio('a', 'INVIATA', '08:00', { n: 2 })]
+      expect(messaggio(storico, incerta)).toContain('Il 18/11/2026 11:16 è stato inviato')
+    })
+
+    it('transazione in elaborazione del tentativo sostituito: si dice chi e, con la sua data', async () => {
+      const vecchio = riga('a', 'INCERTA', { transazioneId: 'tr-a', createdAt: new Date() })
+      const nuovo = riga('b', 'INCERTA', {
+        transazioneId: 'tr-b',
+        createdAt: new Date(),
+        dettaglioEnte: 'nuovo invio confermato dopo il tentativo a. x',
+      })
+      const esame = await esaminaTransazione(
+        [nuovo, vecchio],
+        nuovo,
+        async t =>
+          t === 'tr-b'
+            ? { stato: 'COMPLETATA', esito: { errore: true, validazione: [] } as never }
+            : { stato: 'IN_ELABORAZIONE' },
+        async () => undefined
+      )
+      expect(esame).toEqual({ inElaborazione: vecchio })
+      expect(quandoSiPotraDecidere(invio('a', 'INCERTA', '10:00'))).toContain('19/11/2026 11:00')
+    })
   })
 })

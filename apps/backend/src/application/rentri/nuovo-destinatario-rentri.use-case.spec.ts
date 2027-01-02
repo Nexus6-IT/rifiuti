@@ -461,6 +461,7 @@ describe('NuovoDestinatarioRentriUseCase', () => {
         operazione: 'NuovoDestinatario',
         esito: 'PRESENTE',
         destinatarioLocaleCreato: true,
+        richiedeConferma: false,
       })
       expect(a.destinatari.righe).toHaveLength(1)
       expect(a.fir.stato).toBe(FIRStato.IN_TRANSITO)
@@ -486,6 +487,7 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       const r = await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
 
       expect(r.esito).toBe('ASSENTE')
+      expect(r.richiedeConferma).toBe(true)
       expect(a.destinatari.righe).toEqual([])
       // L'assenza non chiude l'invio: resta aperto.
       expect(await esitiInvio(a)).toEqual(['INVIATA', 'INCERTA'])
@@ -559,6 +561,7 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       const r = await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
 
       expect(r.esito).toBe('ASSENTE')
+      expect(r.richiedeConferma).toBe(false)
       expect(a.destinatari.righe).toEqual([])
       expect((await esitiInvio(a)).slice(-1)).toEqual(['RIFIUTATA'])
     })
