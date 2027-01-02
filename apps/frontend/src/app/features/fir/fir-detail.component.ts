@@ -3887,6 +3887,41 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  // --- Invii senza esito («Verifica con l'ente») ---
+
+  /**
+   * Come `invioAperto` del backend (storico dal piu' recente): l'ultima riga dell'operazione se `INVIATA`/`INCERTA`.
+   * Un nuovo invio confermato e poi rifiutato non chiude il tentativo che doveva sostituire: resta aperto quello.
+   * `azzera` indica le righe dopo le quali (andando indietro) non c'e' piu' nulla da verificare.
+   */
+  private invioSenzaEsito(
+    operazione: string,
+    azzera: (riga: EventoFirRentri) => boolean = () => false
+  ): EventoFirRentri | null {
+    const storico = this.eventi()
+    const aperta = (r: EventoFirRentri | undefined) =>
+      r && (r.esito === 'INVIATA' || r.esito === 'INCERTA') ? r : null
+    for (const riga of storico) {
+      if (azzera(riga)) return null
+      if (riga.operazione !== operazione) continue
+      if (riga.esito !== 'RIFIUTATA') return aperta(riga)
+      const sostituito = /^nuovo invio confermato dopo il tentativo ([^\s.]+)\./.exec(
+        riga.dettaglioEnte ?? ''
+      )?.[1]
+      return aperta(storico.find(r => r.id === sostituito))
+    }
+    return null
+  }
+
+  private accettata(riga: EventoFirRentri, operazione: string): boolean {
+    return riga.operazione === operazione && riga.esito === 'ACCETTATA'
+  }
+
+  /** Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente. */
+  private azzeraStorico(riga: EventoFirRentri): boolean {
+    return this.accettata(riga, 'Reset') || this.accettata(riga, 'RollbackFirma')
+  }
+
   // --- Sosta tecnica (FIR in viaggio, P5) ---
 
   /** Il pulsante nasce SOLO da `/azioni` (`SostaTecnica`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
@@ -4146,13 +4181,14 @@ export class FirDetailComponent implements OnInit {
    * `/azioni` (il nuovo trasportatore puo' avere gia' firmato). Ruolo abilitato e FIR legato, come le altre azioni.
    */
   canVerificareTrasbordoTotale(fir: FIR): boolean {
-    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.trasbordoDaVerificare()
-  }
-
-  /** L'esito dell'invio e' ignoto (INVIATA/INCERTA): si chiude con «Verifica con l'ente». */
-  protected trasbordoDaVerificare(): boolean {
-    const esito = this.trasbordoInSospeso()?.esito
-    return esito === 'INVIATA' || esito === 'INCERTA'
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito(
+        'TrasbordoTotale',
+        e => this.azzeraStorico(e) || this.accettata(e, 'AcquisizioneFirmaTrasbordoTotale')
+      ) !== null
+    )
   }
 
   /**
@@ -4459,16 +4495,11 @@ export class FirDetailComponent implements OnInit {
 
   /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro e' senza esito, qualunque cosa proponga `/azioni`. */
   canVerificareNuovoDestinatario(fir: FIR): boolean {
-    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.destinatarioDaVerificare()
-  }
-
-  /** L'esito dell'ultimo invio e' ignoto (INVIATA/INCERTA): come il backend, si guarda l'ultimo `NuovoDestinatario`. */
-  protected destinatarioDaVerificare(): boolean {
-    for (const e of this.eventi()) {
-      if (e.operazione === 'NuovoDestinatario')
-        return e.esito === 'INVIATA' || e.esito === 'INCERTA'
-    }
-    return false
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.invioSenzaEsito('NuovoDestinatario') !== null
+    )
   }
 
   apriDialogNuovoDestinatario(_fir: FIR): void {

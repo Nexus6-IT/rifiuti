@@ -4654,6 +4654,20 @@ describe('FirDetailComponent', () => {
         expect(firService.getFIRById).toHaveBeenCalledTimes(2)
       })
 
+      it('r6: invio rifiutato dall’ente (INVIATA poi RIFIUTATA): nessun pulsante', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'Reset')
+        rentriFirLifecycleService.eventi.and.returnValue(
+          of({
+            eventi: [
+              { ...eventoTrasbordo('INCERTA'), id: 'ev-no', esito: 'RIFIUTATA' },
+              eventoTrasbordo('INVIATA'),
+            ],
+          })
+        )
+        fixture.detectChanges()
+        expect(el().querySelector(PULSANTE)).toBeFalsy()
+      })
+
       const casiVerifica: [string, Record<string, unknown>, string, string][] = [
         [
           'PRESENTE',
@@ -4959,6 +4973,22 @@ describe('FirDetailComponent', () => {
       )
       fixture.detectChanges()
       expect(el().querySelector(BANNER_VERIFICA)).toBeFalsy()
+    })
+
+    it('r6: reinvio confermato e poi rifiutato, «Verifica con l’ente» resta', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      const traccia = 'nuovo invio confermato dopo il tentativo ev-a. '
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({
+          eventi: [
+            { ...eventoDestinatario('RIFIUTATA'), id: 'ev-c', dettaglioEnte: `${traccia}no` },
+            { ...eventoDestinatario('INVIATA'), id: 'ev-b', dettaglioEnte: `${traccia}invio` },
+            { ...eventoDestinatario('INCERTA'), id: 'ev-a' },
+          ],
+        })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeTruthy()
     })
 
     it('elenco: il destinatario di partenza resta e i successivi si mostrano in ordine, gli annullati come traccia', () => {
