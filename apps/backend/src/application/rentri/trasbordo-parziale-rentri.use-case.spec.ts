@@ -1093,6 +1093,15 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         utenteId: 'u1',
       })
       riga.createdAt = new Date(Date.now() - (opzioni.eta ?? 3600_000))
+      // La domanda arriva dopo /azioni: finche' nulla e' partito l'ente continua a proporre il trasbordo.
+      a.getAzioni.execute
+        .mockReset()
+        .mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+      if (o.azioni) {
+        a.getAzioni.execute.mockResolvedValue({
+          azioni: o.azioni.map(operazione => ({ operazione })),
+        })
+      }
       return { ...a, riga }
     }
     const errore = (a: ReturnType<typeof ambiente>, extra: Record<string, unknown> = {}) =>
@@ -1183,6 +1192,18 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       await a.useCase.invia(comando({ quantitaTrasbordata: 100 })).catch(x => {
         expect(x.metadata.rule).not.toBe('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE')
       })
+    })
+
+    it('la domanda arriva solo dopo i controlli su quantita e /azioni', async () => {
+      const troppo = await conAnnullatoIncerto()
+      expect((await errore(troppo, { quantitaTrasbordata: 999_999 })).rule).not.toBe(
+        'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE'
+      )
+      nienteDiNuovo(troppo)
+
+      const nonOfferta = await conAnnullatoIncerto({ azioni: ['Annotazione'] })
+      expect((await errore(nonOfferta)).rule).toBe('OPERAZIONE_NON_DISPONIBILE')
+      nienteDiNuovo(nonOfferta)
     })
 
     it('la stessa conferma ripetuta dopo un invio riuscito: 409, nessun altro figlio ne POST', async () => {
